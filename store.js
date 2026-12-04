@@ -66,13 +66,15 @@
     async changes(pid) { return tx(this.db, ['changes'], 'readonly', t => P(t.objectStore('changes').index('pid').getAll(pid))); }
 
     /* gravação de alterações do orçamento: linhas + registro de histórico, numa transação só */
-    async save({ rows = [], projects = [], logs = [], mappings = [] }) {
+    async save({ rows = [], projects = [], logs = [], mappings = [], sugg = [], base = null }) {
       try {
-        await tx(this.db, ['budget', 'projects', 'changes', 'mappings', 'meta'], 'readwrite', t => {
+        await tx(this.db, ['budget', 'projects', 'changes', 'mappings', 'meta', 'sugg', 'base'], 'readwrite', t => {
           const b = t.objectStore('budget'), p = t.objectStore('projects'), c = t.objectStore('changes'), m = t.objectStore('mappings');
           rows.forEach(r => b.put(r)); projects.forEach(r => p.put(r));
           logs.forEach(l => c.add(Object.assign({ at: new Date().toISOString(), dev: 'tablet' }, l)));
           mappings.forEach(([k, v]) => m.put(v, k));
+          sugg.forEach(([k, v]) => t.objectStore('sugg').put(v, k));
+          if (base) Object.entries(base).forEach(([k, v]) => t.objectStore('base').put(v, k));
           t.objectStore('meta').put(new Date().toISOString(), 'lastSave');
         });
         this._saved(true);

@@ -47,37 +47,35 @@
 
     <!-- ORÇAMENTO -->
     <div id="pg-orc" style="display:none;flex-direction:column;flex:1;min-height:0">
-      <div class="top">
-        <div class="crumb"><small id="oSub">Orçamento</small><div class="t" id="oName">—</div></div>
-        <label class="chip edit" title="BDI geral do orçamento">BDI <input id="bdi" inputmode="decimal">%</label>
+      <div class="hdr">
+        <div class="ht"><div class="t" id="oName">—</div><small id="oSub"></small></div>
+        <span class="kc" id="kTotBox"><small id="kTotL">Total</small><b id="kTotal">—</b></span>
+        <span class="kc hp"><small>Itens</small><b id="kItens">—</b></span>
+        <span class="kc warn" id="kPendBox" title="Ver pendências"><small>Pendências</small><b id="kPend">—</b></span>
+        <span class="kc gray hp" id="kOfBox" title="Composições do OrçaFascio sem abertura no app"><small>Sem abertura</small><b id="kOf">—</b></span>
+        <span class="kc hp edit" id="kBdiBox" title="Alterar BDI do orçamento"><small>BDI</small><b id="kBdi">—</b></span>
         <div class="grow"></div>
-        <div class="cmdk" id="openSearch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="txt">Buscar ou inserir composição</span><span class="kbd">Ctrl K</span></div>
-        <button class="btn" data-act="exportWork" title="Salvar uma cópia do trabalho em arquivo"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg><span class="bt">Salvar cópia</span></button>
+        <button class="ib" id="openSearch" title="Buscar ou inserir composição (Ctrl K)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
+        <button class="ib" data-act="openImport" title="Importar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg></button>
+        <div class="dd"><button class="ib pri" id="expBtn" title="Exportar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></button>
+          <div class="menu" id="expMenu"><div data-x="sint">Orçamento sintético — Excel<small>padrão OrçaFascio</small></div><div data-x="work">Cópia do trabalho (.rlo)</div></div></div>
+        <div class="dd"><button class="ib" id="moreBtn" title="Mais opções"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
+          <div class="menu" id="moreMenu"><div data-x="bdi">Alterar BDI do orçamento</div><div data-x="rename">Renomear orçamento</div><div data-x="prices">Atualizar preços pela base do app…</div></div></div>
+        <button class="ib" id="fullBtn" title="Tela cheia (esconder o topo)"><svg class="i" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
       </div>
-      <div class="kpis">
-        <div class="kpi"><small>Total com BDI</small><b id="kTotal">—</b></div>
-        <div class="kpi"><small>Total sem BDI</small><b id="kSem">—</b></div>
-        <div class="kpi"><small>Itens</small><b id="kItens">—</b></div>
-        <div class="kpi warn" id="kPendBox" title="Filtrar pendências"><small>Pendências (fora do total)</small><div class="row"><svg class="i" viewBox="0 0 24 24" style="color:#B16C1A"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg><b id="kPend">—</b></div></div>
-        <div class="kpi" style="flex:1;max-width:280px"><small>Itens com vínculo OK</small><b id="kProg">—</b><div class="bar"><i id="kBar"></i></div></div>
-      </div>
-      <div class="tools">
-        <span class="fchip on" data-f="all">Todos <span class="n" id="fAll"></span></span>
-        <span class="fchip w" data-f="sem">Sem vínculo <span class="n" id="fSem"></span></span>
-        <span class="fchip w" data-f="rev">Revisar vínculo <span class="n" id="fRev"></span></span>
-        <span class="fchip w" data-f="custo">Custo incompleto <span class="n" id="fCusto"></span></span>
-        <span class="fchip" data-f="ed">Editados <span class="n" id="fEd"></span></span>
-        <span class="fchip" data-f="excl">Desconsiderados <span class="n" id="fExcl"></span></span>
-        <span class="selmode" id="selmode">Seleção de vários ligada <button class="btn sm" id="selOff">Sair</button></span>
+      <div class="bar2">
+        <div class="dd"><button class="btn sm" id="focoBtn">Todas as etapas ▾</button><div class="menu foco" id="focoMenu"></div></div>
+        <span class="fchip" id="focoClear" style="display:none">✕ Ver completo</span>
+        <div class="chipsx" id="chips"></div>
+        <span class="selmode" id="selmode">Seleção de vários <button class="btn sm" id="selOff">Sair</button></span>
         <div class="grow"></div>
-        <div class="seg" id="lvl"><button data-l="1">Etapas</button><button data-l="2">Subetapas</button><button data-l="3" class="on">Tudo</button></div>
-        <div class="filter"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar por código ou descrição"></div>
+        <div class="seg" id="lvl"></div>
+        <div class="filter sm"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar"></div>
       </div>
-      <div class="discbar" id="discbar"></div>
       <div class="work">
         <div class="tablewrap" id="tw">
           <table>
-            <thead><tr><th style="width:84px">Item</th><th>Código</th><th>Banco</th><th>Descrição</th><th>Und</th><th class="r">Quant.</th><th class="r">V. unit.</th><th class="r">V. unit. c/ BDI</th><th class="r">Total</th><th class="r" style="width:110px">Peso</th><th>Situação</th></tr></thead>
+            <thead><tr><th style="width:96px">Item</th><th>Código</th><th>Banco</th><th>Descrição</th><th>Und</th><th class="r">Quant.</th><th class="r">V. unit.</th><th class="r">BDI</th><th class="r">V. unit. c/ BDI</th><th class="r">Total</th><th class="r" style="width:96px">Peso</th><th>Situação</th></tr></thead>
             <tbody id="tb"></tbody>
           </table>
           <div class="bulk" id="bulk"><span id="bulkN">0 selecionados</span>
@@ -120,6 +118,9 @@
 </div>
 
 <div class="ctx" id="ctx"></div>
+<button class="ib fullx" id="fullExit" title="Sair da tela cheia"><svg class="i" viewBox="0 0 24 24"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button>
+<div class="sheet" id="imp"><div class="hd"><svg class="i" viewBox="0 0 24 24" style="color:#005A8A"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg><b id="impT">Importar</b><div class="grow"></div><button class="iconbtn" id="impX"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button></div><div class="bd" id="impBody"></div></div>
+<input type="file" id="xlsIn" accept=".xlsx,.xlsm,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" style="display:none">
 <div class="toasts" id="toasts"></div>
 <div class="busy" id="busy"><div class="spin"></div><div id="busyT">Carregando…</div></div>
 <div class="updbar" id="updbar">Nova versão do aplicativo disponível (seus dados não mudam). <button id="updGo">Atualizar</button></div>
@@ -127,6 +128,9 @@
 <input type="file" id="fileIn" style="display:none">
 
 <script src="engine.js"></script>
+<script src="match.js"></script>
+<script src="xlsx.js"></script>
+<script src="importers.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
 </body>
