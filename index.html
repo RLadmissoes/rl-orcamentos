@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#082D40">
+<title>RL Orçamentos</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<div class="app">
+  <nav class="nav" id="nav">
+    <div class="brand"><img src="icon-192.png" alt="" style="width:26px;height:26px;border-radius:6px;flex:none"><b>RL Orçamentos</b></div>
+    <div class="grp">Trabalho</div>
+    <a data-page="home" data-tip="Início"><svg class="i" viewBox="0 0 24 24"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg><span class="lbl">Início</span></a>
+    <a data-page="orc" data-tip="Orçamento aberto"><svg class="i" viewBox="0 0 24 24"><rect x="8" y="2" width="8" height="4" rx="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2M12 11h4M12 16h4M8 11h.01M8 16h.01"/></svg><span class="lbl">Orçamento aberto</span><span class="badge" id="navBadge" style="display:none">0</span></a>
+    <div class="grp">Bases</div>
+    <a data-page="bases" data-tip="Composições (SINAPI e próprias)"><svg class="i" viewBox="0 0 24 24"><path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/></svg><span class="lbl">Composições</span></a>
+    <div class="grp">Saída</div>
+    <a data-page="rel" data-tip="Relatórios"><svg class="i" viewBox="0 0 24 24"><path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/></svg><span class="lbl">Relatórios</span></a>
+    <div class="spacer"></div>
+    <a data-page="dados" data-tip="Dados e backup"><svg class="i" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg><span class="lbl">Dados e backup</span></a>
+    <a id="navToggle" data-tip="Expandir menu"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></svg><span class="lbl">Recolher menu</span></a>
+    <div class="savebox"><i class="dot" id="saveDot"></i><span id="saved">—</span></div>
+  </nav>
+
+  <div class="main" id="main">
+    <!-- PRIMEIRO USO -->
+    <div id="pg-first" class="page" style="display:none">
+      <div class="empty">
+        <h2>Bem-vindo ao RL Orçamentos</h2>
+        <p>Para começar, importe o <b>arquivo de dados</b> (.rlo) gerado a partir do banco do PC. Ele traz as bases SINAPI e própria, os orçamentos e os vínculos já feitos.</p>
+        <p class="muted">Depois de importado, tudo fica guardado neste aparelho e funciona sem internet.</p>
+        <div class="row-actions"><button class="btn pri big" data-act="import">Importar arquivo de dados</button></div>
+      </div>
+    </div>
+
+    <!-- INÍCIO -->
+    <div id="pg-home" class="page" style="display:none">
+      <h2>Orçamentos</h2>
+      <div class="muted" id="homeSub"></div>
+      <div class="cards" id="homeCards"></div>
+    </div>
+
+    <!-- ORÇAMENTO -->
+    <div id="pg-orc" style="display:none;flex-direction:column;flex:1;min-height:0">
+      <div class="top">
+        <div class="crumb"><small id="oSub">Orçamento</small><div class="t" id="oName">—</div></div>
+        <label class="chip edit" title="BDI geral do orçamento">BDI <input id="bdi" inputmode="decimal">%</label>
+        <div class="grow"></div>
+        <div class="cmdk" id="openSearch"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span class="txt">Buscar ou inserir composição</span><span class="kbd">Ctrl K</span></div>
+        <button class="btn" data-act="exportWork" title="Salvar uma cópia do trabalho em arquivo"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg><span class="bt">Salvar cópia</span></button>
+      </div>
+      <div class="kpis">
+        <div class="kpi"><small>Total com BDI</small><b id="kTotal">—</b></div>
+        <div class="kpi"><small>Total sem BDI</small><b id="kSem">—</b></div>
+        <div class="kpi"><small>Itens</small><b id="kItens">—</b></div>
+        <div class="kpi warn" id="kPendBox" title="Filtrar pendências"><small>Pendências (fora do total)</small><div class="row"><svg class="i" viewBox="0 0 24 24" style="color:#B16C1A"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4M12 17h.01"/></svg><b id="kPend">—</b></div></div>
+        <div class="kpi" style="flex:1;max-width:280px"><small>Itens com vínculo OK</small><b id="kProg">—</b><div class="bar"><i id="kBar"></i></div></div>
+      </div>
+      <div class="tools">
+        <span class="fchip on" data-f="all">Todos <span class="n" id="fAll"></span></span>
+        <span class="fchip w" data-f="sem">Sem vínculo <span class="n" id="fSem"></span></span>
+        <span class="fchip w" data-f="rev">Revisar vínculo <span class="n" id="fRev"></span></span>
+        <span class="fchip w" data-f="custo">Custo incompleto <span class="n" id="fCusto"></span></span>
+        <span class="fchip" data-f="ed">Editados <span class="n" id="fEd"></span></span>
+        <span class="fchip" data-f="excl">Desconsiderados <span class="n" id="fExcl"></span></span>
+        <span class="selmode" id="selmode">Seleção de vários ligada <button class="btn sm" id="selOff">Sair</button></span>
+        <div class="grow"></div>
+        <div class="seg" id="lvl"><button data-l="1">Etapas</button><button data-l="2">Subetapas</button><button data-l="3" class="on">Tudo</button></div>
+        <div class="filter"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar por código ou descrição"></div>
+      </div>
+      <div class="discbar" id="discbar"></div>
+      <div class="work">
+        <div class="tablewrap" id="tw">
+          <table>
+            <thead><tr><th style="width:84px">Item</th><th>Código</th><th>Banco</th><th>Descrição</th><th>Und</th><th class="r">Quant.</th><th class="r">V. unit.</th><th class="r">V. unit. c/ BDI</th><th class="r">Total</th><th class="r" style="width:110px">Peso</th><th>Situação</th></tr></thead>
+            <tbody id="tb"></tbody>
+          </table>
+          <div class="bulk" id="bulk"><span id="bulkN">0 selecionados</span>
+            <button class="btn sm" id="bApprove">Aprovar 1ª sugestão</button>
+            <button class="btn sm" id="bExcl">Desconsiderar</button>
+            <button class="btn sm" id="bClear">Limpar</button>
+          </div>
+        </div>
+        <div class="split off" id="split" title="Arraste para ajustar · toque duplo para ampliar/reduzir"><i></i></div>
+        <aside class="drawer hidden" id="drawer"></aside>
+      </div>
+    </div>
+
+    <!-- COMPOSIÇÕES -->
+    <div id="pg-bases" style="display:none;flex-direction:column;flex:1;min-height:0">
+      <div class="top"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span></div>
+      <div class="tools"><div class="filter" style="width:420px"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="bq" placeholder="Código ou descrição"></div><div class="minichips" id="bChips" style="margin:0"></div></div>
+      <div class="work"><div class="tablewrap"><table><thead><tr><th>Banco</th><th>Código</th><th>Descrição</th><th>Und</th><th class="r">Custo unit.</th></tr></thead><tbody id="btb"></tbody></table></div>
+      <aside class="drawer hidden" id="bdrawer"></aside></div>
+    </div>
+
+    <!-- RELATÓRIOS -->
+    <div id="pg-rel" class="page" style="display:none"><h2>Relatórios</h2><div class="note">Sintético, analítico, curva ABC e pendências entram na próxima versão. Por enquanto, use <b>Salvar cópia</b> e gere os relatórios no PC.</div></div>
+
+    <!-- DADOS -->
+    <div id="pg-dados" class="page" style="display:none">
+      <h2>Dados e backup</h2>
+      <div class="pcard"><h3>Neste aparelho</h3><div class="kv" id="dInfo"></div></div>
+      <div class="pcard"><h3>Pasta onde salvar as cópias</h3><div id="dirInfo"></div></div>
+      <div class="pcard"><h3>Salvar cópia do trabalho</h3><div class="muted">Orçamentos, vínculos, observações e histórico. Use para levar ao PC ou guardar no Drive/WhatsApp. Arquivo pequeno.</div>
+        <div class="row-actions"><button class="btn pri" data-act="exportWork">Salvar cópia do trabalho</button><button class="btn" data-act="shareWork">Compartilhar…</button></div></div>
+      <div class="pcard"><h3>Cópia completa</h3><div class="muted">Trabalho + bases SINAPI e própria. Serve para instalar em outro aparelho. Arquivo maior.</div>
+        <div class="row-actions"><button class="btn" data-act="exportFull">Salvar cópia completa</button></div></div>
+      <div class="pcard"><h3>Importar arquivo</h3><div class="muted">Arquivo de dados vindo do PC (substitui tudo neste aparelho — antes é guardada uma cópia do trabalho atual).</div>
+        <div class="row-actions"><button class="btn" data-act="import">Importar arquivo de dados</button></div></div>
+      <div class="pcard"><h3>Cópias automáticas</h3><div class="muted">O aplicativo guarda sozinho uma cópia do trabalho ao abrir (uma por dia) e antes de importar. Ficam as 10 últimas.</div><div id="bkList" style="margin-top:8px"></div></div>
+      <div class="pcard"><h3>Aplicativo</h3><div class="kv" id="appInfo"></div><div class="row-actions"><button class="btn" data-act="checkUpdate">Procurar atualização</button></div></div>
+    </div>
+  </div>
+</div>
+
+<div class="ctx" id="ctx"></div>
+<div class="toasts" id="toasts"></div>
+<div class="busy" id="busy"><div class="spin"></div><div id="busyT">Carregando…</div></div>
+<div class="updbar" id="updbar">Nova versão do aplicativo disponível (seus dados não mudam). <button id="updGo">Atualizar</button></div>
+<div class="modal" id="modal"><div class="box"><h3 id="mT"></h3><div id="mB"></div><div class="acts"><button class="btn" id="mNo">Cancelar</button><button class="btn pri" id="mYes">Confirmar</button></div></div></div>
+<input type="file" id="fileIn" style="display:none">
+
+<script src="engine.js"></script>
+<script src="store.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
