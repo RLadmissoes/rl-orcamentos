@@ -40,8 +40,9 @@
 
     <!-- INÍCIO -->
     <div id="pg-home" class="page" style="display:none">
-      <h2>Orçamentos</h2>
-      <div class="muted" id="homeSub"></div>
+      <div class="hometop"><div><h2 style="margin:0">Orçamentos</h2><div class="muted" id="homeSub"></div></div><div class="grow"></div>
+        <div class="filter" style="width:260px"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="hq" placeholder="Procurar orçamento"></div>
+        <button class="btn" data-act="openProjFile">Abrir orçamento de arquivo</button><button class="btn pri" data-act="newProj">+ Novo orçamento</button></div>
       <div class="cards" id="homeCards"></div>
     </div>
 
@@ -52,9 +53,11 @@
         <span class="kc" id="kTotBox"><small id="kTotL">Total</small><b id="kTotal">—</b></span>
         <span class="kc hp"><small>Itens</small><b id="kItens">—</b></span>
         <span class="kc warn" id="kPendBox" title="Ver pendências"><small>Pendências</small><b id="kPend">—</b></span>
+        <span class="kc warn" id="kVerBox" title="Verificação do orçamento" style="display:none"><small>Verificação</small><b id="kVer">0</b></span>
         <span class="kc gray hp" id="kOfBox" title="Composições do OrçaFascio sem abertura no app"><small>Sem abertura</small><b id="kOf">—</b></span>
         <span class="kc hp edit" id="kBdiBox" title="Alterar BDI do orçamento"><small>BDI</small><b id="kBdi">—</b></span>
         <div class="grow"></div>
+        <button class="ib" id="confBtn" title="Modo conferência — um item pendente por vez"><svg class="i" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>
         <button class="ib" id="openSearch" title="Buscar ou inserir composição (Ctrl K)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
         <button class="ib" data-act="openImport" title="Importar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg></button>
         <div class="dd"><button class="ib pri" id="expBtn" title="Exportar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></button>
@@ -91,7 +94,7 @@
 
     <!-- COMPOSIÇÕES -->
     <div id="pg-bases" style="display:none;flex-direction:column;flex:1;min-height:0">
-      <div class="top"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span></div>
+      <div class="top"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span><button class="btn pri" id="newComp">+ Nova composição própria</button></div>
       <div class="tools"><div class="filter" style="width:420px"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="bq" placeholder="Código ou descrição"></div><div class="minichips" id="bChips" style="margin:0"></div></div>
       <div class="work"><div class="tablewrap"><table><thead><tr><th>Banco</th><th>Código</th><th>Descrição</th><th>Und</th><th class="r">Custo unit.</th></tr></thead><tbody id="btb"></tbody></table></div>
       <aside class="drawer hidden" id="bdrawer"></aside></div>
@@ -112,6 +115,8 @@
       <div class="pcard"><h3>Importar arquivo</h3><div class="muted">Arquivo de dados vindo do PC (substitui tudo neste aparelho — antes é guardada uma cópia do trabalho atual).</div>
         <div class="row-actions"><button class="btn" data-act="import">Importar arquivo de dados</button></div></div>
       <div class="pcard"><h3>Cópias automáticas</h3><div class="muted">O aplicativo guarda sozinho uma cópia do trabalho ao abrir (uma por dia) e antes de importar. Ficam as 10 últimas.</div><div id="bkList" style="margin-top:8px"></div></div>
+      <div class="pcard"><h3>Equivalências da busca</h3><div class="muted">Uma por linha, palavras separadas por “=”. Valem na busca, nas sugestões e nos avisos (ex.: <b>joelho = cotovelo</b>, <b>maleavel = galvanizado</b>).</div>
+        <textarea id="eqText" class="auto" style="min-height:120px;margin-top:8px;font-family:inherit"></textarea><div class="row-actions"><button class="btn pri" data-act="saveEq">Salvar equivalências</button><button class="btn" data-act="resetEq">Voltar ao padrão</button></div></div>
       <div class="pcard"><h3>Aplicativo</h3><div class="kv" id="appInfo"></div><div class="row-actions"><button class="btn" data-act="checkUpdate">Procurar atualização</button></div></div>
     </div>
   </div>
@@ -125,10 +130,12 @@
 <div class="busy" id="busy"><div class="spin"></div><div id="busyT">Carregando…</div></div>
 <div class="updbar" id="updbar">Nova versão do aplicativo disponível (seus dados não mudam). <button id="updGo">Atualizar</button></div>
 <div class="modal" id="modal"><div class="box"><h3 id="mT"></h3><div id="mB"></div><div class="acts"><button class="btn" id="mNo">Cancelar</button><button class="btn pri" id="mYes">Confirmar</button></div></div></div>
-<input type="file" id="fileIn" style="display:none">
+<input type="file" id="projIn" accept=".rlo,application/octet-stream" style="display:none"><input type="file" id="fileIn" style="display:none">
 
 <script src="engine.js"></script>
 <script src="match.js"></script>
+<script src="search.js"></script>
+<script src="verify.js"></script>
 <script src="xlsx.js"></script>
 <script src="importers.js"></script>
 <script src="store.js"></script>

@@ -32,6 +32,7 @@
   const signature = memo(s => {
     const n = norm(s); let [t, d, a, m] = sig2(s); const raw = s.toLowerCase(); const ds = new Set(d);
     if (/\bcotovelo\b/.test(n)) t = 'joelho';
+    if (/\badapt\b/.test(n) && t === 'registro') t = 'adaptador';
     for (const [f, re] of FAM) if (re.test(n)) { t = f; break; }
     if (t === 'joelho' && !a) { const z = /\b(?:joelho|cotovelo)\s+(45|90)\b/.exec(n); a = z ? z[1] : null; }
     if (n.includes('ferro maleavel')) m = 'ferro_maleavel'; else if (/aco galvanizado|ferro galvanizado/.test(n)) m = 'galvanizado';
@@ -50,10 +51,13 @@
     return out;
   });
   const sorted = s => [...s].sort();
+  let EQ = null; const MATN = { ferro_maleavel: 'maleavel' };
+  const same = (a, b) => !!(EQ && EQ.same(MATN[a] || a, MATN[b] || b));
+  function setEquiv(eq) { EQ = eq; }
   function warnings(a, b) {
     a = String(a || ''); b = String(b || '');
     const x = signature(a), y = signature(b), out = [];
-    for (const [i, label] of [[0, 'Tipo'], [2, 'Ângulo'], [3, 'Material']]) if (x[i] && y[i] && x[i] !== y[i]) out.push(`${label}: ${x[i]} × ${y[i]}`);
+    for (const [i, label] of [[0, 'Tipo'], [2, 'Ângulo'], [3, 'Material']]) if (x[i] && y[i] && x[i] !== y[i] && !(i !== 2 && same(x[i], y[i]))) out.push(`${label}: ${x[i]} × ${y[i]}`);
     if (x[1].size && y[1].size && !setEq(x[1], y[1])) out.push('Diâmetro: ' + sorted(x[1]).join(', ') + ' × ' + sorted(y[1]).join(', ') + ' mm');
     const na = norm(a), nb = norm(b);
     const opp = { soldavel: 'roscavel', roscavel: 'soldavel', esgoto: 'agua fria', 'agua fria': 'esgoto' };
@@ -64,7 +68,7 @@
     if (na.includes('esgoto') && ['prumada de agua', 'dreno de ar condicionado', 'alambrado', 'dreno subsuperficial'].some(t => nb.includes(t))) out.push('Aplicação incompatível');
     if (na.includes('galvanizado') && nb.includes('alambrado')) out.push('Aplicação incompatível');
     const xa = attributes(a), ya = attributes(b);
-    for (const k in xa) if (k in ya && ya[k] !== xa[k]) out.push(`${k}: ${xa[k]} × ${ya[k]}`);
+    for (const k in xa) if (k in ya && ya[k] !== xa[k] && !same(String(xa[k]).split(' ').pop(), String(ya[k]).split(' ').pop())) out.push(`${k}: ${xa[k]} × ${ya[k]}`);
     return [...new Set(out)];
   }
 
@@ -82,10 +86,11 @@
     strict(desc, unit) {
       const x = signature(desc); if (!x[0]) return [];
       const tokens = new Set(words(norm(desc))), at = attributes(desc), res = [];
-      for (const r of this.byType.get(x[0]) || []) {
+      const types = [...this.byType.keys()].filter(t => t === x[0] || (t && same(t, x[0])));
+      for (const r of types.flatMap(t => this.byType.get(t) || [])) {
         const y = signature(r.d);
         if (x[1].size && !setEq(x[1], y[1])) continue;
-        if ([2, 3].some(i => x[i] && x[i] !== y[i])) continue;
+        if ([2, 3].some(i => x[i] && y[i] && x[i] !== y[i] && !(i === 3 && same(x[i], y[i])))) continue;
         if (warnings(desc, r.d).length) continue;
         if (unit && unitkey(unit) !== unitkey(r.u)) continue;
         const bt = attributes(r.d);
@@ -95,6 +100,17 @@
         res.push([score, r]);
       }
       return res.map((z, i) => [z, i]).sort((p, q) => ((p[0][1].b !== 'SINAPI') - (q[0][1].b !== 'SINAPI')) || (q[0][0] - p[0][0]) || (p[1] - q[1])).slice(0, 5).map(z => z[0][1].id);
+    }
+    /* com a busca por pontos (1.0.3): estritas primeiro, depois as melhores da busca, até 6 por base */
+    suggest2(searcher, desc, unit, ctx, extra = []) {
+      const strict = this.strict(desc, unit), R = searcher.search(desc, { ctx, limit: 80 }).res, pct = new Map(R.map(x => [x.c.id, x.pct]));
+      const out = [], seen = new Set();
+      const add = (id, s) => { if (seen.has(id) || !this.byId.has(id)) return; seen.add(id); out.push([id, Math.max(1, Math.min(99, s)), warnings(desc, this.byId.get(id).d)]); };
+      for (const id of strict.concat(extra)) add(id, Math.min(99, (pct.get(id) || 70) + 5));
+      for (const bank of ['SINAPI', 'PRÓPRIO']) { let k = 0; for (const x of R) { if (x.c.b !== bank) continue; if (k >= 6) break; add(x.c.id, x.pct); k++; } }
+      for (const [id, sc] of this.suggest(desc, unit)) if (out.length < 16) add(id, Math.min(sc, 80));
+      out.sort((p, q) => ((p[2].length > 0) - (q[2].length > 0)) || (q[1] - p[1]));
+      return out.slice(0, 14);
     }
     /* [[compId, nota 1–99, [avisos]]] — igual ao gerador do PC */
     suggest(desc, unit, extra = []) {
@@ -120,6 +136,6 @@
       return out.slice(0, 12);
     }
   }
-  const api = { signature, attributes, warnings, Suggester };
+  const api = { signature, attributes, warnings, Suggester, setEquiv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLMatch = api;
 })(typeof self !== 'undefined' ? self : globalThis);

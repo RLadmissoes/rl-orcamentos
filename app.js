@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.2';
+const APP_VERSION = '1.0.3';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -55,7 +55,7 @@ function busy(on, txt) { $('#busy').classList.toggle('on', !!on); if (txt) $('#b
 function confirmBox(title, html, yes = 'Confirmar') {
   return new Promise(res => {
     $('#mT').textContent = title; $('#mB').innerHTML = html; $('#mYes').textContent = yes; $('#modal').classList.add('on');
-    const done = v => { $('#modal').classList.remove('on'); res(v); };
+    const done = v => { S.famPick = $$('#mB [data-fi]').filter(x => x.checked).map(x => +x.dataset.fi); $('#modal').classList.remove('on'); res(v); };
     $('#mYes').onclick = () => done(true); $('#mNo').onclick = () => done(false);
   });
 }
@@ -85,8 +85,22 @@ async function loadData() {
   const d = await S.store.loadAll();
   S.info = d.info; S.base = d.base; S.projects = d.projects; S.budget = d.budget; S.mappings = d.mappings; S.sugg = d.sugg;
   S.eng = new Engine(d.base); S.eng.setOf(d.base.comps.filter(c => c.of).map(c => c.c + '\u0001' + c.b)); S.suggester = null; await loadDir();
-  S.compIndex = d.base.comps.map(c => ({ c, t: nrm(c.c + ' ' + c.d) }));
+  await setupSearch();
   const ls = await S.store.meta('lastSave'); $('#saved').textContent = ls ? 'Salvo neste aparelho · ' + dmy(ls) : 'Dados carregados';
+}
+async function setupSearch() {
+  let groups = null; try { groups = await S.store.meta('equiv'); } catch (_) {}
+  S.eq = new RLSearch.Equiv(groups || RLSearch.DEFAULT_EQ); RLMatch.setEquiv(S.eq);
+  S.searcher = new RLSearch.Searcher(S.base.comps, S.eq); S.suggester = null; S.sug3 = {}; S.famIdx = null;
+}
+async function saveEquiv(groups) { S.eq.set(groups); await S.store.setMeta('equiv', S.eq.groups); S.searcher.setEquiv(S.eq); S.sug3 = {}; }
+/* sugestões calculadas no aparelho com a busca nova (cache por item) */
+function ctxOf(r) { return ((r.grp && r.grp.length ? r.grp : [r.disc, r.sub]) || []).join(' '); }
+function getSugg(r) {
+  if (S.sug3[r.id]) return S.sug3[r.id];
+  if (!S.suggester) S.suggester = new RLMatch.Suggester(S.base.comps);
+  const old = (S.sugg[r.id] || []).map(x => x[0]).filter(id => S.eng.comps.has(id));
+  return (S.sug3[r.id] = S.suggester.suggest2(S.searcher, r.odesc || r.d, r.u, ctxOf(r), old));
 }
 async function dailyBackup() {
   try {
@@ -105,21 +119,94 @@ function go(p, pid) {
   if (p === 'home') renderHome(); if (p === 'orc') render(); if (p === 'bases') renderBases(); if (p === 'dados') renderDados();
   S.page = p;
 }
-$$('.nav a[data-page]').forEach(a => a.onclick = () => { if (!S.eng && a.dataset.page !== 'dados') return go('first'); go(a.dataset.page); });
-$('#navToggle').onclick = () => { const n = $('#nav'); n.classList.toggle('mini'); $('#navToggle .lbl').textContent = n.classList.contains('mini') ? 'Expandir menu' : 'Recolher menu'; setTimeout(applyW, 200); };
+document.addEventListener('pointerdown', e => { const n = $('#nav'); if (n.classList.contains('open') && !e.target.closest('#nav')) n.classList.remove('open'); });
+(() => { let t; $$('.nav a[data-tip]').forEach(a => { a.addEventListener('touchstart', () => { t = setTimeout(() => { if (!$('#nav').classList.contains('open') && matchMedia('(max-width:1180px)').matches) toast(a.dataset.tip, null, null, 1500); }, 450); }, { passive: true }); ['touchend', 'touchmove', 'touchcancel'].forEach(ev => a.addEventListener(ev, () => clearTimeout(t), { passive: true })); }); })();
+$$('.nav a[data-page]').forEach(a => a.onclick = () => { $('#nav').classList.remove('open'); if (!S.eng && a.dataset.page !== 'dados') return go('first'); go(a.dataset.page); });
+$('#navToggle').onclick = () => { const n = $('#nav'); if (matchMedia('(max-width:1180px)').matches) { n.classList.toggle('open'); return; } n.classList.toggle('mini'); $('#navToggle .lbl').textContent = n.classList.contains('mini') ? 'Expandir menu' : 'Recolher menu'; setTimeout(applyW, 200); };
 
 /* ---------- início ---------- */
 function buildFor(p) { return S.eng.build(S.budget.filter(r => r.pid === p.id), p.bdi, p.gord); }
 function projStats(p) { const b = buildFor(p), c = b.counts; return { total: b.total, pend: c.sem + c.rev + c.custo, itens: c.all - c.excl, ok: c.ok }; }
 function renderHome() {
   $('#homeSub').textContent = `${S.projects.length} orçamento(s) neste aparelho · base ${S.info && S.info.counts ? S.info.counts.sinapiRef || '' : ''}`;
-  $('#homeCards').innerHTML = S.projects.slice().sort((a, b) => b.id - a.id).map(p => {
+  const hq = nrm(($('#hq') && $('#hq').value) || '');
+  $('#homeCards').innerHTML = S.projects.slice().sort((a, b) => b.id - a.id).filter(p => !hq || nrm(p.name + ' ' + (p.obra || '') + ' ' + (p.local || '')).includes(hq)).map(p => {
     const s = projStats(p);
-    return `<div class="card" data-pid="${p.id}"><div class="t">${esc(p.name)}</div><div class="muted">${s.itens} itens · ${esc(p.ref || ('BDI ' + brl(p.bdi) + '%'))}</div><div class="v">R$ ${brl(s.total)}</div>
+    return `<div class="card" data-pid="${p.id}"><button class="iconbtn cmenu" data-pm="${p.id}" title="Opções">⋯</button><div class="t">${esc(p.name)}</div><div class="muted">${s.itens} itens · ${esc(p.ref || ('BDI ' + brl(p.bdi) + '%'))}</div><div class="v">R$ ${brl(s.total)}</div>
       ${s.pend ? `<span class="tag w" style="margin-top:6px">${ic('alert')}${s.pend} pendências</span>` : `<span class="tag ok" style="margin-top:6px">${ic('check')}Sem pendências</span>`}</div>`;
   }).join('') + `<div class="card" data-act="openImport" style="border-style:dashed;display:flex;align-items:center;justify-content:center;gap:8px;color:#005A8A;font-weight:600;min-height:110px">${ic('plus')}Importar orçamento ou lista</div>`;
-  $$('#homeCards [data-pid]').forEach(c => c.onclick = () => go('orc', +c.dataset.pid));
+  $$('#homeCards [data-pid]').forEach(c => c.onclick = e => { const m = e.target.closest('[data-pm]'); if (m) { e.stopPropagation(); projMenu(+m.dataset.pm, m); return; } go('orc', +c.dataset.pid); });
 }
+let hqT; $('#hq').oninput = () => { clearTimeout(hqT); hqT = setTimeout(renderHome, 150); };
+function projMenu(pid, el) {
+  closeCtx(); const p = S.projects.find(x => x.id === pid); if (!p) return;
+  const m = document.createElement('div'); m.className = 'ctx'; m.id = 'pmenu';
+  m.innerHTML = `<div data-pa="open">Abrir</div><div data-pa="ren">Renomear</div><div data-pa="dup">Duplicar</div><div data-pa="file">Salvar este orçamento como arquivo (.rlo)</div><div data-pa="xls">Exportar Excel (sintético)</div><div class="sep"></div><div data-pa="del" class="danger">Excluir…</div>`;
+  document.body.appendChild(m); const r = el.getBoundingClientRect(); m.style.left = Math.min(r.left, innerWidth - 300) + 'px'; m.style.top = Math.min(r.bottom + 4, innerHeight - 260) + 'px';
+  m.onclick = async e => { const a = e.target.closest('[data-pa]'); if (!a) return; closeCtx(); try { await projAction(a.dataset.pa, p); } catch (err) { busy(false); logErr(err, 'orçamento'); toast('Erro: ' + err.message); } };
+  setTimeout(() => document.addEventListener('pointerdown', closeCtxOut, { once: true }), 0);
+}
+function closeCtx() { const m = $('#pmenu'); m && m.remove(); }
+function closeCtxOut(e) { if (!e.target.closest('#pmenu')) closeCtx(); else document.addEventListener('pointerdown', closeCtxOut, { once: true }); }
+function askText(title, label, val, yes) {
+  return confirmBox(title, `<label class="muted">${label}</label><input id="askT" value="${esc(val || '')}" style="width:100%;font:inherit;padding:8px 10px;border:1px solid #C3CAD0;border-radius:8px;margin-top:6px">`, yes).then(ok => ok ? ($('#askT').value || '').trim() : null);
+}
+
+async function projAction(a, p) {
+  if (a === 'open') return go('orc', p.id);
+  if (a === 'ren') { setTimeout(() => { const i = $('#askT'); i && (i.focus(), i.select()); }, 50); const n = await askText('Renomear orçamento', 'Nome', p.name, 'Renomear'); if (!n || n === p.name) return; const np = Object.assign({}, p, { name: n }); Object.assign(p, np); await commit([], [{ pid: p.id, action: 'RENOMEAR', details: n }], { projects: [np] }); renderHome(); return; }
+  if (a === 'dup') { const n = await askText('Duplicar orçamento', 'Nome da cópia', p.name + ' (cópia)', 'Duplicar'); if (!n) return; busy(true, 'Duplicando…'); const pid = await addProject(Object.assign({}, p, { name: n, created: nowIso() }), S.budget.filter(r => r.pid === p.id && !r.del)); busy(false); renderHome(); toast(`Cópia criada: ${n}`); return pid; }
+  if (a === 'file') return saveProjFile(p);
+  if (a === 'xls') { go('orc', p.id); return exportCheck(); }
+  if (a === 'del') {
+    const n = S.budget.filter(r => r.pid === p.id && !r.del).length;
+    setTimeout(() => { const i = $('#askT'); i && i.focus(); }, 50);
+    const t = await askText('Excluir orçamento', `Excluir <b>${esc(p.name)}</b> (${n} itens) deste aparelho? Uma cópia de segurança do trabalho é guardada antes (em Dados e backup). Para confirmar, digite <b>EXCLUIR</b>:`, '', 'Excluir');
+    if (t == null) return; if (t.toUpperCase() !== 'EXCLUIR') return toast('Não excluído — digite EXCLUIR para confirmar.');
+    busy(true, 'Excluindo…'); await S.store.keepBackup('antes de excluir ' + p.name); await S.store.deleteProject(p.id);
+    S.projects = S.projects.filter(x => x.id !== p.id); S.budget = S.budget.filter(r => r.pid !== p.id); if (S.pid === p.id) { S.pid = null; localStorage.removeItem('rl-last-pid'); }
+    busy(false); renderHome(); toast(`Orçamento “${p.name}” excluído. Cópia guardada em Dados e backup.`);
+  }
+}
+async function addProject(p, rows, changes) {
+  const pid = Math.max(0, ...S.projects.map(x => x.id)) + 1, ids = nextIds(rows.length), map = new Map();
+  const np = Object.assign({}, p, { id: pid });
+  const nr = rows.map((r, i) => { const x = snap(r); map.set(r.id, ids[i]); x.id = ids[i]; x.pid = pid; return x; });
+  S.projects.push(np); S.budget.push(...nr);
+  await commit(nr, [{ pid, action: 'CRIADO', details: p.from || `Cópia de ${p.name}` }], { projects: [np] });
+  if (changes && changes.length) await S.store.addChanges(changes.map(c => Object.assign({}, c, { pid, rid: map.get(c.rid) || c.rid })));
+  return pid;
+}
+async function saveProjFile(p) {
+  busy(true, 'Gerando arquivo…');
+  const rows = S.budget.filter(r => r.pid === p.id && !r.del), keys = new Set(rows.filter(r => r.code && r.bank !== 'SINAPI').map(r => r.code + '\u0001' + r.bank));
+  // composições próprias usadas (com as auxiliares próprias)
+  const comps = [], parts = {}, seen = new Set(), add = c => { if (!c || seen.has(c.id)) return; seen.add(c.id); comps.push(c); const pr = S.base.parts[c.id]; if (pr) { parts[c.id] = pr; pr.forEach(x => { if (x[0] === 'COMP' && x[2] !== 'SINAPI') add(S.eng.comp(x[1], x[2])); }); } };
+  keys.forEach(k => { const [c, b] = k.split('\u0001'); add(S.eng.comp(c, b)); });
+  const changes = await S.store.changes(p.id);
+  const data = { app: 'RL Orcamentos', kind: 'orcamento', schema: RLStore.SCHEMA, exportedAt: nowIso(), source: 'tablet', project: p, rows, changes, comps, parts };
+  const blob = await RLStore.gzipBlob(data); const f = new File([blob], `RL-Orcamento_${p.name.replace(/[^\p{L}\d ._-]+/gu, '').trim().slice(0, 60)}_${stamp()}.rlo`, { type: 'application/octet-stream' });
+  busy(false);
+  if (S.dir && await saveToDir(f)) return toast(`Orçamento salvo na pasta “${S.dir.name}”: ${f.name}`);
+  download(f); toast(`Arquivo salvo em Downloads: ${f.name}`);
+}
+$('#projIn').onchange = async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    busy(true, 'Lendo arquivo…'); const d = await RLStore.readFile(f); busy(false);
+    if (d.kind !== 'orcamento' || !d.project) return toast('Este arquivo não é de um orçamento. Para arquivos de dados ou de trabalho, use Dados e backup.');
+    const n = await askText('Abrir orçamento de arquivo', `Orçamento <b>${esc(d.project.name)}</b> (${d.rows.length} itens, de ${dmy(d.exportedAt)}). Ele entra como um orçamento novo, sem mexer nos que já estão aqui. Nome:`, S.projects.some(p => p.name === d.project.name) ? d.project.name + ' (arquivo)' : d.project.name, 'Abrir');
+    if (!n) return;
+    busy(true, 'Gravando…');
+    // composições próprias que ainda não existem aqui entram na base própria (com novo id)
+    let nid = Math.max(0, ...S.base.comps.map(c => c.id)) + 1, added = 0; const idMap = new Map();
+    for (const c of d.comps || []) { if (S.eng.comp(c.c, c.b)) continue; const nc = Object.assign({}, c, { id: nid++ }); idMap.set(c.id, nc.id); S.base.comps.push(nc); added++; }
+    for (const [oid, nid2] of idMap) if (d.parts[oid]) S.base.parts[nid2] = d.parts[oid];
+    if (added) { refreshEngine(); await commit([], [], { base: { comps: S.base.comps, parts: S.base.parts } }); }
+    const pid = await addProject(Object.assign({}, d.project, { name: n, from: `Aberto do arquivo ${f.name}` }), d.rows, d.changes);
+    busy(false); renderHome(); toast(`Orçamento “${n}” aberto${added ? ` · ${added} composição(ões) própria(s) adicionada(s) à base` : ''}.`, 'Abrir', () => go('orc', pid));
+  } catch (err) { busy(false); logErr(err, 'abrir orçamento'); toast('Não foi possível abrir: ' + err.message, null, null, 15000); }
+};
 
 /* ---------- orçamento ---------- */
 function openProject(pid) {
@@ -158,6 +245,7 @@ function renderHeader(B) {
   $('#kTotal').innerHTML = 'R$ ' + brl(tf) + (S.foco.size ? ` <span class="sub">de R$ ${brl(B.total)}</span>` : '');
   const pend = c.sem + c.rev + c.custo;
   $('#kItens').textContent = (c.all - c.excl).toLocaleString('pt-BR'); $('#kPend').textContent = pend; $('#kPendBox').style.display = pend ? '' : 'none';
+  const al = S.alerts || []; $('#kVer').textContent = al.length; $('#kVerBox').style.display = al.length ? '' : 'none';
   $('#kOf').textContent = c.of; $('#kOfBox').style.display = c.of ? '' : 'none';
   const bdis = [...new Set(projRows().filter(r => r.bdi != null && !r.del).map(r => +r.bdi))];
   $('#kBdi').textContent = brl(p.bdi) + '%' + (bdis.length ? ' · ' + bdis.slice(0, 2).map(b => brl(b) + '%').join(' · ') : '');
@@ -177,6 +265,7 @@ function renderHeader(B) {
 function render() {
   const p = proj(); if (!p) return;
   const B = S.built = S.eng.build(projRows(), p.bdi, p.gord);
+  S.alerts = RLVerify.verify(proj(), B, S.eng, RLMatch.warnings); S.alertBy = new Map(); for (const a of S.alerts) { if (!S.alertBy.has(a.rid)) S.alertBy.set(a.rid, []); S.alertBy.get(a.rid).push(a); }
   renderHeader(B);
   const filtering = S.filt !== 'all' || !!S.q;
   const showItems = S.lvl >= 99 || S.lvl > B.maxDepth;
@@ -199,12 +288,13 @@ function render() {
     }
     if (!showItems || !passes(x)) continue;
     const r = x.r, pend = isPend(x.status), ok = x.status === STATUS.OK, peso = tot ? x.tot / tot * 100 : 0;
-    const cls = ['row', pend ? 'pend' : '', x.status === STATUS.EXCL ? 'excl' : '', (S.sel === r.id || S.multi.has(r.id)) ? 'sel' : ''].join(' ');
+    const ra = S.alertBy && S.alertBy.get(r.id), zero = !(+r.qty > 0);
+    const cls = ['row', pend || zero ? 'pend' : '', x.status === STATUS.EXCL ? 'excl' : '', (S.sel === r.id || S.multi.has(r.id)) ? 'sel' : ''].join(' ');
     out.push(`<tr class="${cls}" data-id="${r.id}"><td><span class="ind" style="width:${(x.depth - 1) * 9}px"></span>${x.n}</td><td>${esc(r.code) || '<span class="muted">—</span>'}</td><td>${bankPill(r.bank)}</td>
-      <td class="desc"><div class="dl">${esc(r.d)}</div></td><td>${esc(r.u)}</td><td class="r"><span class="qty" data-q="${r.id}">${qfmt(r.qty)}</span></td>
+      <td class="desc"><div class="dl">${esc(r.d)}</div></td><td>${esc(r.u)}</td><td class="r"><span class="qty ${zero ? 'qz' : ''}" data-q="${r.id}">${zero ? ic('alert') : ''}${qfmt(r.qty)}</span></td>
       <td class="r">${r.code ? brl(x.price) : '<span class="muted">—</span>'}</td><td class="r">${r.bdi != null ? `<span class="tag bdi2">${brl(x.bdi)}%</span>` : brl(x.bdi) + '%'}</td><td class="r">${r.code ? brl(x.pb) : '<span class="muted">—</span>'}</td>
       <td class="r">${ok ? brl(x.tot) : '<span class="muted">fora do total</span>'}</td>
-      <td class="r"><div class="peso">${peso ? `<i style="width:${Math.max(2, Math.min(50, peso * 1.6))}px"></i>` : ''}${peso.toFixed(2).replace('.', ',')}%</div></td><td class="st">${stTag(x)}</td></tr>`);
+      <td class="r"><div class="peso">${peso ? `<i style="width:${Math.max(2, Math.min(50, peso * 1.6))}px"></i>` : ''}${peso.toFixed(2).replace('.', ',')}%</div></td><td class="st">${stTag(x)}${ra && ra.some(a => a.k !== 'zero') ? ` <span class="tag w" title="${esc(ra.map(a => RLVerify.TYPES[a.k].t + ': ' + a.msg).join('\n'))}">⚑ ${ra.length}</span>` : ''}</td></tr>`);
   }
   paintRows(out);
   $('#bulk').classList.toggle('on', S.multi.size > 1); $('#bulkN').textContent = S.multi.size + ' selecionados';
@@ -386,7 +476,7 @@ $('#kBdiBox').onclick = () => editBdi();
 $('#moreBtn').onclick = e => { e.stopPropagation(); $('#expMenu').classList.remove('open'); $('#moreMenu').classList.toggle('open'); };
 $('#moreMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#moreMenu').classList.remove('open'); if (x.dataset.x === 'bdi') editBdi(); if (x.dataset.x === 'rename') renameProj(); if (x.dataset.x === 'prices') updatePrices(); };
 $('#expBtn').onclick = e => { e.stopPropagation(); $('#moreMenu').classList.remove('open'); $('#expMenu').classList.toggle('open'); };
-$('#expMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#expMenu').classList.remove('open'); if (x.dataset.x === 'sint') exportDialog(); if (x.dataset.x === 'work') saveCopy(false); };
+$('#expMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#expMenu').classList.remove('open'); if (x.dataset.x === 'sint') exportCheck(); if (x.dataset.x === 'work') saveCopy(false); };
 document.addEventListener('click', e => { if (!e.target.closest('.dd')) $$('.menu.open').forEach(m => m.classList.remove('open')); });
 let fltT; $('#flt').oninput = e => { clearTimeout(fltT); fltT = setTimeout(() => { S.q = nrm(e.target.value).trim(); render(); }, 180); };
 
@@ -394,7 +484,7 @@ let fltT; $('#flt').oninput = e => { clearTimeout(fltT); fltT = setTimeout(() =>
 $('#bApprove').onclick = async () => {
   const olds = [], rows = [], logs = []; let skip = 0;
   for (const id of S.multi) {
-    const r = row(id); const sg = (S.sugg[id] || [])[0]; const comp = sg && S.eng.comps.get(sg[0]);
+    const r = row(id); const sg = getSugg(r)[0]; const comp = sg && S.eng.comps.get(sg[0]);
     if (r.code || r.excl || !comp || (sg[2] && sg[2].length) || unitkey(r.u) !== unitkey(comp.u)) { skip++; continue; }
     olds.push(snap(r)); rows.push(linkRow(r, comp, [])); logs.push(L(r, 'VÍNCULO', `${comp.c} — aprovado em lote`));
   }
@@ -416,6 +506,7 @@ function analyticHtml(comp) {
 function renderDrawer() {
   const dw = $('#drawer');
   if (S.dMode === 'search') { renderSearch(dw); return; }
+  if (S.dMode === 'verif') { renderVerif(dw); return; }
   const r = S.sel && row(S.sel); const f = r && findIt(r.id);
   if (!r || !f || (S.multi.size > 1)) { dw.classList.add('hidden'); dw.innerHTML = ''; return; }
   dw.classList.remove('hidden');
@@ -428,7 +519,7 @@ function renderDrawer() {
   if (it.status === STATUS.SEM || it.status === STATUS.REV) {
     let s = '';
     if (it.status === STATUS.REV) s += `<div class="alert">${ic('alert')}<div><b>Atenção:</b> ${esc(r.warn)}. Confira se a composição atual serve ou troque.</div></div><div style="display:flex;gap:6px;margin:8px 0 10px;flex-wrap:wrap"><button class="btn sm" data-keep>${ic('check')}Manter vínculo atual</button><button class="btn sm" data-search>${ic('search')}Trocar composição</button></div>`;
-    const sg = (S.sugg[r.id] || []).filter(x => S.eng.comps.has(x[0]));
+    const sg = getSugg(r).filter(x => S.eng.comps.has(x[0]));
     if (sg.length) {
       const cS = sg.filter(x => S.eng.comps.get(x[0]).b === 'SINAPI').length;
       s += `<div class="minichips" data-sugf><span data-v="all" class="${S.sugF === 'all' ? 'on' : ''}">Todas <b>${sg.length}</b></span><span data-v="SINAPI" class="${S.sugF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sugF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${sg.length - cS}</b></span></div><div class="sugs">`;
@@ -453,6 +544,18 @@ function renderDrawer() {
     s += `<div style="display:flex;gap:6px;margin-top:10px;flex-wrap:wrap"><button class="btn sm" data-search>${ic('search')}Trocar composição</button><button class="btn sm" data-unlink>${ic('unlink')}Desvincular</button></div>`;
     h += sec('comp', 'layers', 'Composição analítica', comp ? `(${(S.base.parts[comp.id] || []).length} itens)` : '', s, false);
   }
+  const ra = (S.alertBy && S.alertBy.get(r.id)) || [];
+  if (ra.length || r.just) {
+    let s = '';
+    for (const a of ra) {
+      s += `<div class="alert" style="margin-bottom:6px">${ic('alert')}<div style="flex:1"><b>${RLVerify.TYPES[a.k].t}:</b> ${esc(a.msg)}${a.k === 'zero' ? '<br><span class="muted">Informe a quantidade — item com quantidade zerada não pode ficar no orçamento.</span>' : ''}</div></div>`;
+      if (a.k === 'qtd') s += `<div style="display:flex;gap:6px;margin:0 0 10px"><input id="justTx" placeholder="Justificativa (ex.: agrupei com o item 1.2.3)" style="flex:1;border:1px solid #C3CAD0;border-radius:6px;padding:6px 8px"><button class="btn sm pri" data-just>Justificar</button></div>`;
+      else if (a.k !== 'zero') s += `<div style="margin:0 0 10px"><button class="btn sm" data-ack="${a.k}">${a.k === 'peso' ? 'Ciente' : 'Está certo, ignorar'}</button></div>`;
+    }
+    if (r.just) s += `<div class="muted" style="font-size:12px">Justificativa da quantidade: <b>${esc(r.just)}</b> <a style="cursor:pointer;color:#005A8A" data-unjust>remover</a></div>`;
+    if (S.fromVerif) s += `<div style="margin-top:6px"><a style="cursor:pointer;color:#005A8A;font-weight:600" data-backverif>← Voltar à verificação</a></div>`;
+    h += sec('alerts', 'alert', 'Verificação', ra.length ? `(${ra.length})` : '', s, false);
+  }
   h += sec('obs', 'msg', 'Observação do item', r.obs ? '•' : '', `<textarea class="auto" id="obs" placeholder="Escreva uma observação…">${esc(r.obs || '')}</textarea>`, !r.obs);
   h += sec('hist', 'clock', 'Histórico', '', `<ul class="hist" id="histList"><li class="muted">Carregando…</li></ul>`, true);
   h += `</div><div class="dfoot"><button class="btn sm ghost" data-ex>${ic(r.excl ? 'check' : 'eyeoff')}${r.excl ? 'Reconsiderar' : 'Desconsiderar'}</button><div class="grow"></div><button class="btn sm ghost" data-mv="-1" title="Mover para cima">${ic('up')}</button><button class="btn sm ghost" data-mv="1" title="Mover para baixo">${ic('chev')}</button><button class="btn sm ghost" data-del title="Excluir item">${ic('trash')}</button></div>`;
@@ -470,6 +573,13 @@ async function loadHist(r) {
 function autoGrow(t) { t.style.height = 'auto'; const m = 8 * 19 + 14; t.style.height = Math.min(t.scrollHeight, m) + 'px'; t.style.overflowY = t.scrollHeight > m ? 'auto' : 'hidden'; }
 $('#drawer').addEventListener('click', async e => {
   if (S.dMode === 'search') { searchClick(e); return; }
+  if (S.dMode === 'verif') {
+    if (e.target.closest('#vClose')) { S.dMode = 'item'; S.fromVerif = false; S.sel = null; render(); return; }
+    if (e.target.closest('#dWide')) { toggleWide(); return; }
+    const sh = e.target.closest('.sh'); if (sh) { const s = sh.parentElement; s.classList.toggle('closed'); secState[s.dataset.sec] = s.classList.contains('closed'); return; }
+    const va = e.target.closest('[data-va]'); if (va) { const id = +va.dataset.va; S.dMode = 'item'; S.sel = id; const it = S.built.index.get(id); if (it) { ancestors(it.parent).concat([it.parent]).forEach(k => S.closed.delete(k)); if (S.lvl < 99) S.lvl = 99; if (S.foco.size && !S.foco.has(topKey(it.parent))) S.foco.add(topKey(it.parent)); } S.filt = 'all'; render(); const tr = document.querySelector(`#tb tr[data-id="${id}"]`); tr && tr.scrollIntoView({ block: 'center' }); const al = $('#drawer [data-sec="alerts"]'); al && al.scrollIntoView({ block: 'start' }); }
+    return;
+  }
   const r = row(S.sel); if (!r) return; const t = e.target;
   if (t.closest('#dClose')) { S.sel = null; render(); return; }
   if (t.closest('#dWide')) { toggleWide(); return; }
@@ -477,11 +587,16 @@ $('#drawer').addEventListener('click', async e => {
   const sf = t.closest('[data-sugf] [data-v]'); if (sf) { S.sugF = sf.dataset.v; renderDrawer(); return; }
   const u = t.closest('[data-use]');
   if (u) {
-    const cid = +u.dataset.use, comp = S.eng.comps.get(cid), w = ((S.sugg[r.id] || []).find(x => x[0] === cid) || [])[2] || [];
+    const cid = +u.dataset.use, comp = S.eng.comps.get(cid), w = (getSugg(r).find(x => x[0] === cid) || [])[2] || [];
     const n = await link(r, comp, w, $('#remember') ? $('#remember').checked : true); const lr = row(r.id);
-    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais` : ''}${lr.warn ? ' · ficou em “Revisar vínculo”' : ''}`, 'Desfazer', doUndo); nextPending(r.id); return;
+    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais` : ''}${lr.warn ? ' · ficou em “Revisar vínculo”' : ''}`, 'Desfazer', doUndo);
+    await learnEquiv(w); if (!(await offerFamily(row(r.id), comp))) nextPending(r.id); return;
   }
   if (t.closest('[data-search]')) { openSearch(r); return; }
+  if (t.closest('[data-just]')) { const tx = ($('#justTx').value || '').trim(); if (!tx) return toast('Escreva a justificativa.'); const old = snap(r), nr = snap(r); nr.just = tx; pushUndo('justificar', [old]); await commit([nr], [L(r, 'JUSTIFICATIVA', `Quantidade ${qfmt(r.qty)} × lista ${qfmt(r.oqty)}: ${tx}`)]); render(); toast('Justificativa registrada.'); return; }
+  if (t.closest('[data-unjust]')) { const old = snap(r), nr = snap(r); delete nr.just; pushUndo('justificativa', [old]); await commit([nr], [L(r, 'JUSTIFICATIVA', 'removida')]); render(); return; }
+  const ak = t.closest('[data-ack]'); if (ak) { const old = snap(r), nr = snap(r); nr.ack = Object.assign({}, r.ack, { [ak.dataset.ack]: true }); pushUndo('verificação', [old]); await commit([nr], [L(r, 'VERIFICAÇÃO', RLVerify.TYPES[ak.dataset.ack].t + ' — marcado como certo')]); render(); toast('Alerta resolvido.', 'Desfazer', doUndo); return; }
+  if (t.closest('[data-backverif]')) { openVerif(); return; }
   if (t.closest('[data-unlink]')) { unlink(r); return; }
   if (t.closest('[data-keep]')) { keepLink(r); return; }
   if (t.closest('[data-ex]')) { toggleEx([r.id]); return; }
@@ -494,22 +609,142 @@ function nextPending(fromId) {
   if (nx) setTimeout(() => { S.sel = nx; render(); const tr = document.querySelector(`#tb tr[data-id="${nx}"]`); tr && tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }, 300);
 }
 
+/* ---------- aprender por família ---------- */
+const famKey = s => nrm(s).replace(/\b(joelho|curva|cotovelo|te)\s+(45|90)\b/g, '$1 $2 graus').replace(/\b(45|90)\s*(?:graus|[°º])/g, (m, a) => a === '45' ? ' angq ' : ' angn ').replace(/\b(dn|de|x|mm|pol|polegadas?)\b/g, ' ').replace(/\d+(?:[.,/]\d+)*\s*(?:["”″])?/g, '#').replace(/[^a-z#]+/g, ' ').replace(/(# )+#/g, '#').replace(/\s+/g, ' ').trim();
+const dimsOf = s => [...RLMatch.signature(s)[1]].sort().join('x');
+function famIndex() {
+  if (S.famIdx) return S.famIdx; const m = new Map();
+  for (const c of S.eng.comps.values()) { const k = c.b + '\u0001' + famKey(c.d); if (!m.has(k)) m.set(k, []); m.get(k).push(c); }
+  return (S.famIdx = m);
+}
+async function offerFamily(r, comp) {
+  if (!r || !comp) return false;
+  const fk = famKey(r.odesc || r.d), fam = famIndex().get(comp.b + '\u0001' + famKey(comp.d)) || [];
+  if (fam.length < 2) return false;
+  const byDim = new Map(); for (const c of fam) { const d = dimsOf(c.d); if (d && !byDim.has(d)) byDim.set(d, c); }
+  const cand = projRows().filter(o => o.id !== r.id && !o.code && !o.excl && !o.del && famKey(o.odesc || o.d) === fk);
+  if (!cand.length) return false;
+  const par = it => (S.built.index.get(it) || {}).parent, myP = par(r.id);
+  const items = cand.map(o => { const d = dimsOf(o.odesc || o.d), c = d && byDim.get(d); return { o, c, w: c ? RLMatch.warnings(o.odesc || o.d, c.d) : [], same: par(o.id) === myP, g: groupLabel(par(o.id)) }; }).sort((a, b) => b.same - a.same);
+  const okN = items.filter(x => x.c).length;
+  const html = `<div class="muted" style="margin-bottom:8px">Você vinculou <b>${esc((r.odesc || r.d).slice(0, 70))}</b> a <b>${esc(comp.c)}</b>. Há ${cand.length} item(ns) da mesma família com outras medidas. Proposta:</div>
+  <div class="famlist">${items.map((x, i) => `<label class="famrow ${x.c ? '' : 'no'}"><input type="checkbox" data-fi="${i}" ${x.c && !x.w.length && x.same ? 'checked' : ''} ${x.c ? '' : 'disabled'}><div><div>${esc((x.o.odesc || x.o.d).slice(0, 90))} <span class="muted">· ${qfmt(x.o.qty)} ${esc(x.o.u)}${x.same ? '' : ` · <b>${esc(x.g)}</b> (outra etapa — confira)`}</span></div>${x.c ? `<div class="muted" style="font-size:12px">→ ${bankPill(x.c.b)} <b>${esc(x.c.c)}</b> ${esc(x.c.d.slice(0, 90))}${x.w.length ? ` <span class="tag w">${esc(x.w.join(' · '))}</span>` : ''}</div>` : `<div style="font-size:12px;color:#8A4F0E">Esta medida não existe nessa família — vincule pela busca.</div>`}</div></label>`).join('')}</div>`;
+  const box = confirmBox('Vincular a família', html, `Vincular os marcados`);
+  const ok = await box; if (!ok) return true;
+  const sel = S.famPick || []; const rows = [], olds = [], logs = [];
+  for (const i of sel) { const x = items[i]; if (!x || !x.c) continue; olds.push(snap(x.o)); const nr = linkRow(x.o, x.c, x.w); nr.reason = 'Família (' + comp.c + ')'; rows.push(nr); logs.push(L(x.o, 'VÍNCULO', `${x.c.c} (${x.c.b}) — pela família de ${comp.c}`)); }
+  if (!rows.length) return true;
+  pushUndo('família', olds); await commit(rows, logs); render(); toast(`${rows.length} item(ns) da família vinculados.`, 'Desfazer', doUndo); nextPending(r.id);
+  return true;
+}
+
+/* ---------- modo conferência ---------- */
+function confQueue() {
+  const B = S.built; const out = [];
+  for (const it of B.flat) { if (it.kind !== 'i') continue; const st = it.status; if (!isPend(st)) continue; if (S.foco.size && !S.foco.has(topKey(it.parent))) continue; if (S.cSkip && S.cSkip.has(it.r.id)) continue; out.push(it); }
+  return out;
+}
+function openConf() {
+  S.cSkip = new Set(); S.cHist = []; S.cDone = 0; S.cF = S.cF || 'all'; S.cSearch = false;
+  let el = $('#conf'); if (!el) { el = document.createElement('div'); el.id = 'conf'; document.body.appendChild(el); el.addEventListener('click', confClick); el.addEventListener('input', confInput); }
+  el.classList.add('on'); S.cCur = (confQueue()[0] || {}).r; S.cCur = S.cCur && S.cCur.id; drawConf();
+}
+function closeConf() { $('#conf').classList.remove('on'); S.cCur = null; render(); }
+function drawConf() {
+  const el = $('#conf'), q = confQueue(), tot = q.length + S.cDone;
+  if (S.cCur && !q.find(it => it.r.id === S.cCur)) S.cCur = q[0] && q[0].r.id;
+  if (!S.cCur) S.cCur = q[0] && q[0].r.id;
+  const head = `<div class="chead"><div><b>Modo conferência</b> <span class="muted">${S.foco.size ? 'disciplinas em foco' : 'todo o orçamento'}</span></div><div class="cprog"><i style="width:${tot ? S.cDone / tot * 100 : 100}%"></i></div><span class="muted">${S.cDone} feitos · ${q.length} restantes</span><button class="btn" data-c="close">${ic('x')}Sair</button></div>`;
+  if (!S.cCur) { el.innerHTML = head + `<div class="cbody"><div class="cend"><h2>${ic('check')} Conferência concluída</h2><p>${S.cDone} item(ns) resolvidos nesta rodada${S.cSkip.size ? `, ${S.cSkip.size} pulado(s)` : ''}.</p><button class="btn pri" data-c="close">Voltar ao orçamento</button>${S.cSkip.size ? ' <button class="btn" data-c="again">Rever os pulados</button>' : ''}</div></div>`; return; }
+  const r = row(S.cCur), it = S.built.index.get(r.id);
+  let sg = getSugg(r); if (S.cF !== 'all') sg = sg.filter(x => { const c = S.eng.comps.get(x[0]); return c && (S.cF === 'SINAPI' ? c.b === 'SINAPI' : c.b !== 'SINAPI'); });
+  let body = `<div class="citem"><div class="muted">Item ${it.n} · ${esc(groupLabel(it.parent))}</div><h2>${esc(r.odesc || r.d)}</h2><div class="cmeta"><span>${qfmt(r.qty)} ${esc(r.u)}</span>${r.code ? `<span>vinculado a ${bankPill(r.bank)} <b>${esc(r.code)}</b>${r.warn ? ` <span class="tag w">${esc(r.warn)}</span>` : ''}</span>` : ''}</div></div>
+  <div class="cbar"><div class="seg" data-cf>${['all', 'SINAPI', 'PROPRIA'].map(v => `<button data-v="${v}" class="${S.cF === v ? 'on' : ''}">${v === 'all' ? 'Todas' : v === 'SINAPI' ? 'SINAPI' : 'Própria'}</button>`).join('')}</div>
+  <button class="btn" data-c="search">${ic('search')}Buscar outra</button><span style="flex:1"></span><button class="btn" data-c="prev" ${S.cHist.length ? '' : 'disabled'}>‹ Anterior</button><button class="btn" data-c="excl">Desconsiderar</button><button class="btn" data-c="skip">Pular ›</button></div>`;
+  if (S.cSearch) body += `<div class="csearch"><input id="cq" value="${esc(S.cQ != null ? S.cQ : (r.odesc || r.d))}" placeholder="Buscar composição"><div id="cres"></div></div>`;
+  body += `<div class="ccards">${sg.length ? sg.slice(0, 8).map(([cid, sc, w], i) => { const c = S.eng.comps.get(cid); if (!c) return ''; const pr = S.eng.compPrice(c.id)[0]; return `<div class="ccard ${i === 0 && !w.length ? 'best' : ''}"><div class="ct">${bankPill(c.b)} <b>${esc(c.c)}</b> <span class="muted">${esc(c.u)} · R$ ${brl(pr)}</span></div><div class="cd">${esc(c.d)}</div>${w.length ? `<div class="tag w">${esc(w.join(' · '))}</div>` : ''}<button class="btn pri" data-cuse="${c.id}">Usar esta</button></div>`; }).join('') : '<div class="muted" style="padding:20px">Nenhuma sugestão para este filtro. Use “Buscar outra”.</div>'}</div>`;
+  el.innerHTML = head + `<div class="cbody">${body}</div>`;
+  if (S.cSearch) { confSearch(); const i = $('#cq'); i.focus(); }
+}
+function confSearch() {
+  const r = row(S.cCur), q = $('#cq').value; S.cQ = q;
+  const res = searchComps(q, S.cF === 'all' ? null : S.cF === 'SINAPI' ? 'SINAPI' : 'PRÓPRIO', 12, null, ctxOf(r));
+  const words = res.words || [];
+  $('#cres').innerHTML = (res.res || []).map(c => `<div class="sres" data-cuse="${c.id}"><div class="a">${bankPill(c.b)}<b>${esc(c.c)}</b><span class="muted">${esc(c.u)} · ${res.pct.get(c.id) || ''}%</span></div><div class="d">${hilite(c.d, words)}</div></div>`).join('') || '<div class="muted">Nada encontrado.</div>';
+}
+let cqT; function confInput(e) { if (e.target.id === 'cq') { clearTimeout(cqT); cqT = setTimeout(confSearch, 200); } }
+async function confClick(e) {
+  const t = e.target, b = t.closest('[data-c]'), a = b && b.dataset.c;
+  const r = S.cCur && row(S.cCur);
+  if (a === 'close') return closeConf();
+  if (a === 'again') { S.cSkip = new Set(); S.cCur = null; return drawConf(); }
+  const f = t.closest('[data-cf] [data-v]'); if (f) { S.cF = f.dataset.v; return drawConf(); }
+  if (!r) return;
+  if (a === 'search') { S.cSearch = !S.cSearch; S.cQ = null; return drawConf(); }
+  if (a === 'skip') { S.cSkip.add(r.id); S.cHist.push(r.id); S.cCur = null; S.cSearch = false; return drawConf(); }
+  if (a === 'prev') { const id = S.cHist.pop(); if (id != null) { S.cSkip.delete(id); S.cCur = id; S.cSearch = false; } return drawConf(); }
+  if (a === 'excl') { await toggleEx([r.id]); S.cDone++; S.cHist.push(r.id); S.cCur = null; S.cSearch = false; render(); return drawConf(); }
+  const u = t.closest('[data-cuse]');
+  if (u) {
+    const comp = S.eng.comps.get(+u.dataset.cuse); if (!comp) return;
+    const w = RLMatch.warnings(r.odesc || r.d, comp.d);
+    const n = await link(r, comp, w, localStorage.getItem('rl-remember') !== '0'); S.cDone += 1 + n; S.cHist.push(r.id); S.cSearch = false; render();
+    toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}`, 'Desfazer', async () => { await doUndo(); drawConf(); });
+    await learnEquiv(w); const before = confQueue().length; await offerFamily(row(r.id), comp); S.cDone += Math.max(0, before - confQueue().length);
+    S.cCur = null; drawConf();
+  }
+}
+
+/* aprender equivalência: vinculou peça de outro tipo/material → pergunta se vale daqui para frente */
+async function learnEquiv(w) {
+  const m = (w || []).map(x => /^(Tipo|Material): (\S+) × (\S+)$/.exec(x)).find(Boolean); if (!m) return;
+  const a = m[2].replace('ferro_maleavel', 'maleavel'), b = m[3].replace('ferro_maleavel', 'maleavel'); if (S.eq.same(a, b)) return;
+  if (await confirmBox('Aprender equivalência', `Você vinculou um item de <b>${esc(a)}</b> a uma composição de <b>${esc(b)}</b>.<br><br>Considerar <b>${esc(a)} = ${esc(b)}</b> daqui para frente na busca e nas sugestões?`, 'Sim, considerar')) { await saveEquiv(S.eq.groups.concat([[a, b]])); toast(`Equivalência salva: ${a} = ${b}`); }
+}
+/* ---------- verificação do orçamento ---------- */
+function openVerif() { S.dMode = 'verif'; S.fromVerif = true; if (S.vDisc == null) S.vDisc = S.foco.size === 1 ? [...S.foco][0] : 'all'; $('#drawer').innerHTML = ''; render(); }
+function renderVerif(dw) {
+  dw.classList.remove('hidden');
+  const al = S.alerts || [], tops = S.built.tops;
+  const byTop = new Map(); al.forEach(a => byTop.set(a.top, (byTop.get(a.top) || 0) + 1));
+  const list = al.filter(a => S.vDisc === 'all' || a.top === S.vDisc);
+  let h = `<div class="dhead"><div style="flex:1"><div class="n">${al.length} alerta(s) no orçamento</div><h3>Verificação do orçamento</h3></div>${wideBtn()}<button class="iconbtn" id="vClose" title="Fechar">${ic('x')}</button></div>
+  <div style="padding:10px 14px 0"><select id="vDisc" style="width:100%;font:inherit;border:1px solid #C3CAD0;border-radius:8px;padding:6px 8px;font-weight:600"><option value="all">Todas as disciplinas (${al.length})</option>${tops.map(t => `<option value="${esc(t.key)}" ${S.vDisc === t.key ? 'selected' : ''}>${t.n} ${esc(t.d)} (${byTop.get(t.key) || 0})</option>`).join('')}</select></div><div class="dbody">`;
+  if (!list.length) h += `<div class="sb" style="padding-top:14px"><span class="tag ok">${ic('check')}Nenhum alerta${S.vDisc === 'all' ? '' : ' nesta disciplina'}.</span></div>`;
+  for (const k of Object.keys(RLVerify.TYPES)) {
+    const g = list.filter(a => a.k === k); if (!g.length) continue;
+    h += sec('v_' + k, 'alert', RLVerify.TYPES[k].t, `(${g.length})`, g.map(a => `<div class="sres" data-va="${a.rid}"><div class="a"><b>${a.n}</b>${a.comp ? `<span class="muted">${esc(a.comp)}</span>` : ''}</div><div class="d">${esc(a.d.slice(0, 110))}</div><div class="muted" style="font-size:12px;margin-top:3px">${esc(a.msg)}</div></div>`).join(''), false);
+  }
+  dw.innerHTML = h + '</div>';
+  $('#vDisc').onchange = e => { S.vDisc = e.target.value; renderVerif(dw); };
+}
+$('#kVerBox').onclick = () => openVerif();
+$('#confBtn').onclick = () => { if (!confQueue().length) return toast('Nenhum item pendente' + (S.foco.size ? ' nas disciplinas em foco.' : '.')); openConf(); };
+
 /* ---------- busca no painel lateral ---------- */
 function openSearch(target) {
   S.dMode = 'search'; S.sTarget = target || null; S.sPick = null; S.sIdx = 0; S.sF = 'all';
   const cur = S.sel && findIt(S.sel);
   if (!S.sTarget) { const firstG = S.built && S.built.flat.find(x => x.kind === 'g' && (!S.foco.size || S.foco.has(topKey(x.key)))); S.sGroup = cur ? cur.it.parent : (firstG ? firstG.key : null); }
-  S.sQ = S.sTarget ? (S.sTarget.odesc || S.sTarget.d).split(/\s+/).slice(0, 3).join(' ') : '';
+  S.sQ = S.sTarget ? (S.sTarget.odesc || S.sTarget.d) : ''; S.sEx = new Set();
   $('#drawer').innerHTML = ''; render();
   setTimeout(() => { const i = $('#sIn'); if (i) { i.focus(); i.select(); } }, 30);
 }
 function closeSearch() { S.dMode = 'item'; S.sPick = null; if (S.sTarget) S.sel = S.sTarget.id; S.sTarget = null; $('#drawer').innerHTML = ''; render(); }
 function groupLabel(key) { const g = S.built && S.built.index.get(key); return g ? `${g.n} ${g.d}` : ''; }
-function searchComps(q, bank, limit = 80) {
-  const t = nrm(q).split(/\s+/).filter(Boolean); if (!t.length) return { res: [], cS: 0, cP: 0 };
-  const res = []; let cS = 0, cP = 0;
-  for (const x of S.compIndex) { if (t.every(w => x.t.includes(w))) { if (x.c.b === 'SINAPI') cS++; else cP++; if ((bank === 'all' || x.c.b === bank) && res.length < limit) res.push(x.c); } }
-  return { res, cS, cP };
+function searchComps(q, bank, limit = 80, ex, ctx) {
+  if (!String(q || '').trim()) return { res: [], cS: 0, cP: 0, words: [], pct: new Map() };
+  const R = S.searcher.search(q, { bank, limit, exclude: ex, ctx });
+  return { res: R.res.map(x => x.c), cS: R.counts.SINAPI, cP: R.counts['PRÓPRIO'], words: R.words, measures: R.measures, pct: new Map(R.res.map(x => [x.c.id, x.pct])) };
+}
+const sCtx = () => S.sTarget ? ctxOf(S.sTarget) : (S.sGroup || '').split('\u0001').join(' ');
+function hilite(text, words) {
+  let h = esc(text); const ws = words.filter(w => w.length > 2).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, ''));
+  if (!ws.length) return h;
+  const base = RLSearch.nrm(h); const marks = [];
+  for (const w of ws) { const re = new RegExp('\\b' + w, 'g'); let m; while ((m = re.exec(base))) marks.push([m.index, m.index + w.length]); }
+  marks.sort((a, b) => b[0] - a[0]); for (const [a, b] of marks) h = h.slice(0, a) + '<b>' + h.slice(a, b) + '</b>' + h.slice(b);
+  return h;
 }
 function renderSearch(dw) {
   dw.classList.remove('hidden');
@@ -519,20 +754,21 @@ function renderSearch(dw) {
     <div class="smode" id="sMode"></div><div style="padding:0 14px" id="sChips"></div><div class="dbody" style="padding-top:0"><div class="slist" id="sList"></div></div>
     <div class="dfoot muted" style="font-size:11.5px" id="sFoot"></div>`;
     const i = $('#sIn'); let tm;
-    i.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.sQ = i.value; S.sIdx = 0; S.sPick = null; drawSearch(); }, 150); };
-    i.onkeydown = e => { const res = searchComps(S.sQ, S.sF).res; if (e.key === 'ArrowDown') { S.sIdx = Math.min(S.sIdx + 1, res.length - 1); drawSearch(); e.preventDefault(); } if (e.key === 'ArrowUp') { S.sIdx = Math.max(S.sIdx - 1, 0); drawSearch(); e.preventDefault(); } if (e.key === 'Enter' && res[S.sIdx]) choose(res[S.sIdx].id); if (e.key === 'Escape') { closeSearch(); e.stopPropagation(); } };
+    i.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.sQ = i.value; S.sEx = new Set(); S.sIdx = 0; S.sPick = null; drawSearch(); }, 150); };
+    i.onkeydown = e => { const res = searchComps(S.sQ, S.sF, 80, S.sEx, sCtx()).res; if (e.key === 'ArrowDown') { S.sIdx = Math.min(S.sIdx + 1, res.length - 1); drawSearch(); e.preventDefault(); } if (e.key === 'ArrowUp') { S.sIdx = Math.max(S.sIdx - 1, 0); drawSearch(); e.preventDefault(); } if (e.key === 'Enter' && res[S.sIdx]) choose(res[S.sIdx].id); if (e.key === 'Escape') { closeSearch(); e.stopPropagation(); } };
   } else { const w = $('#dWide'); if (w) w.outerHTML = wideBtn(); }
   $('#sMode').innerHTML = S.sTarget ? `${ic('link')}Vincular ao item: “${esc((S.sTarget.odesc || S.sTarget.d).slice(0, 70))}” (${esc(S.sTarget.u)})` : `${ic('plus')}Inserir em&nbsp;<b>${esc(groupLabel(S.sGroup))}</b>`;
   $('#sFoot').textContent = S.sTarget ? '' : 'Para mudar o destino, toque numa subetapa ou num item da tabela.';
   drawSearch();
 }
 function drawSearch() {
-  const { res, cS, cP } = searchComps(S.sQ, S.sF);
-  $('#sChips').innerHTML = `<div class="minichips" data-sf><span data-v="all" class="${S.sF === 'all' ? 'on' : ''}">Todas <b>${cS + cP}</b></span><span data-v="SINAPI" class="${S.sF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${cP}</b></span></div>`;
+  const { res, cS, cP, words, measures, pct } = searchComps(S.sQ, S.sF, 80, S.sEx, sCtx());
+  const allW = S.sQ.trim() ? RLSearch.consulta(S.sQ, S.eq).words : [];
+  $('#sChips').innerHTML = (allW.length ? `<div class="wchips" data-wc>${allW.map(w => `<span class="${S.sEx.has(w) ? 'off' : ''}" data-w="${esc(w)}" title="${S.sEx.has(w) ? 'Tocar para usar de novo' : 'Tocar para tirar da busca'}">${esc(RLSearch.label(w))}${S.sEx.has(w) ? '' : ' ✕'}</span>`).join('')}</div>` : '') + `<div class="minichips" data-sf><span data-v="all" class="${S.sF === 'all' ? 'on' : ''}">Todas <b>${cS + cP}</b></span><span data-v="SINAPI" class="${S.sF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${cP}</b></span></div>`;
   const tU = S.sTarget ? unitkey(S.sTarget.u) : null;
   $('#sList').innerHTML = res.map((c, i) => {
     const [pr, bad] = S.eng.compPrice(c.id);
-    return `<div class="sres ${i === S.sIdx ? 'on' : ''}" data-c="${c.id}"><div class="a">${bankPill(c.b)}<b>${esc(c.c)}</b><span class="muted">${esc(c.u)}</span>${tU && unitkey(c.u) !== tU ? `<span class="tag w">${ic('alert')}und. diferente</span>` : ''}<span class="p">${bad ? `<span class="tag w">${ic('alert')}sem preço</span>` : 'R$ ' + brl(pr)}</span></div><div class="d">${esc(c.d)}</div>${S.sPick === c.id ? `<div class="ins">Quantidade <input id="qIn" value="1" inputmode="decimal"> <span class="muted">${esc(c.u)}</span><div class="grow"></div><button class="btn sm" data-cancel>Cancelar</button><button class="btn sm pri" data-ins>${ic('plus')}Inserir</button></div>` : ''}</div>`;
+    return `<div class="sres ${i === S.sIdx ? 'on' : ''}" data-c="${c.id}"><div class="a">${bankPill(c.b)}<b>${esc(c.c)}</b><span class="muted">${esc(c.u)}</span>${pct.get(c.id) ? `<span class="muted" style="font-size:11px">${pct.get(c.id) >= 99 && pct.get(c.id) === 100 ? '' : pct.get(c.id) + '%'}</span>` : ''}${tU && unitkey(c.u) !== tU ? `<span class="tag w">${ic('alert')}und. diferente</span>` : ''}<span class="p">${bad ? `<span class="tag w">${ic('alert')}sem preço</span>` : 'R$ ' + brl(pr)}</span></div><div class="d">${hilite(c.d, words || [])}</div>${S.sPick === c.id ? `<div class="ins">Quantidade <input id="qIn" value="1" inputmode="decimal"> <span class="muted">${esc(c.u)}</span><div class="grow"></div><button class="btn sm" data-cancel>Cancelar</button><button class="btn sm pri" data-ins>${ic('plus')}Inserir</button></div>` : ''}</div>`;
   }).join('') || `<div class="muted" style="padding:14px">${S.sQ.trim() ? 'Nada encontrado. Tente o código ou outra palavra.' : 'Digite parte do código ou da descrição.'}</div>`;
   const on = $('#sList .on'); on && on.scrollIntoView({ block: 'nearest' });
   const q = $('#qIn'); if (q) { q.focus(); q.select(); q.onkeydown = e => { if (e.key === 'Enter') insertPick(); if (e.key === 'Escape') { S.sPick = null; drawSearch(); e.stopPropagation(); } }; }
@@ -564,6 +800,7 @@ function searchClick(e) {
   if (t.closest('#sClose')) { closeSearch(); return; }
   if (t.closest('#dWide')) { toggleWide(); return; }
   const f = t.closest('[data-sf] [data-v]'); if (f) { S.sF = f.dataset.v; S.sIdx = 0; S.sPick = null; drawSearch(); return; }
+  const wc = t.closest('[data-wc] [data-w]'); if (wc) { const w = wc.dataset.w; S.sEx.has(w) ? S.sEx.delete(w) : S.sEx.add(w); S.sIdx = 0; S.sPick = null; drawSearch(); return; }
   if (t.closest('[data-cancel]')) { S.sPick = null; drawSearch(); return; }
   if (t.closest('[data-ins]')) { insertPick(); return; }
   if (t.closest('.ins')) return;
@@ -582,7 +819,7 @@ function applyW() {
   S.wide = dw.getBoundingClientRect().width > 560; dw.classList.toggle('wide', S.wide);
   const b = $('#dWide'); if (b) { b.title = S.wide ? 'Reduzir painel' : 'Ampliar painel'; b.innerHTML = ic(S.wide ? 'shrink' : 'expand'); }
 }
-function toggleWide() { if (portrait()) { const wk = $('#pg-orc .work').getBoundingClientRect(); S.dH = S.dH && S.dH > wk.height * 0.6 ? Math.round(wk.height * 0.4) : Math.round(wk.height * 0.75); $('#drawer').style.setProperty('--dh', S.dH + 'px'); return; } S.dW = S.wide ? null : Math.round(workW() * 0.62); localStorage.setItem('rl-dw', S.dW || ''); applyW(); }
+function toggleWide() { if (portrait()) { const wk = $('#pg-orc .work').getBoundingClientRect(); S.dH = S.dH && S.dH > wk.height * 0.6 ? Math.round(wk.height * 0.4) : Math.round(wk.height * 0.75); $('#drawer').style.setProperty('--dh', S.dH + 'px'); return; } const W = workW(), cur = $('#drawer').getBoundingClientRect().width, steps = [1 / 3, 1 / 2, 2 / 3].map(f => Math.round(W * f)); const nx = steps.find(v => v > cur + 20) || steps[0]; S.dW = nx; localStorage.setItem('rl-dw', S.dW); applyW(); }
 (() => {
   const sp = $('#split'); let on = false, lastTap = 0;
   sp.addEventListener('pointerdown', e => {
@@ -607,14 +844,97 @@ function renderBases() {
   $('#bChips').innerHTML = `<span data-v="all" class="${bF === 'all' ? 'on' : ''}">Todas <b>${cS + cP}</b></span><span data-v="SINAPI" class="${bF === 'SINAPI' ? 'on' : ''}">SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${bF === 'PRÓPRIO' ? 'on' : ''}">Própria <b>${cP}</b></span>`;
   $('#btb').innerHTML = res.map(c => { const [p, bad] = S.eng.compPrice(c.id); return `<tr class="row ${bSel === c.id ? 'sel' : ''}" data-c="${c.id}"><td>${bankPill(c.b)}</td><td>${esc(c.c)}</td><td class="desc">${esc(c.d)}</td><td>${esc(c.u)}</td><td class="r">${bad ? `<span class="tag w">${ic('alert')}sem preço</span>` : brl(p)}</td></tr>`; }).join('') || '<tr><td colspan="5" class="muted" style="padding:30px;text-align:center">Nada encontrado.</td></tr>';
   const dw = $('#bdrawer'), c = bSel && S.eng.comps.get(bSel);
+  if (S.ce) { drawCompEditor(dw); return; }
   if (!c) { dw.classList.add('hidden'); dw.innerHTML = ''; return; }
-  dw.classList.remove('hidden');
-  dw.innerHTML = `<div class="dhead"><div style="flex:1;min-width:0"><div class="n">${bankPill(c.b)} ${esc(c.c)} · ${esc(c.u)}</div><h3>${esc(c.d)}</h3></div><button class="iconbtn" id="bClose">${ic('x')}</button></div><div class="dbody"><div class="sb" style="padding-top:12px">${analyticHtml(c)}</div></div>`;
+  dw.classList.remove('hidden'); dw.classList.remove('wide');
+  const own = c.b !== 'SINAPI', used = S.budget.filter(r => !r.del && r.code === c.c && r.bank === c.b).length;
+  dw.innerHTML = `<div class="dhead"><div style="flex:1;min-width:0"><div class="n">${bankPill(c.b)} ${esc(c.c)} · ${esc(c.u)}</div><h3>${esc(c.d)}</h3></div><button class="iconbtn" id="bClose">${ic('x')}</button></div><div class="dbody"><div class="sb" style="padding-top:12px">
+    <div class="row-actions" style="margin:0 0 10px">${own ? '<button class="btn pri" data-ce="edit">Editar</button>' : ''}<button class="btn" data-ce="copy">${own ? 'Copiar' : 'Copiar como própria'}</button></div>
+    ${own ? '' : '<div class="muted" style="margin-bottom:8px;font-size:12px">Composição SINAPI: só consulta. Para mudar, copie como própria.</div>'}${used ? `<div class="muted" style="margin-bottom:8px;font-size:12px">Usada em ${used} item(ns) de orçamento.</div>` : ''}${analyticHtml(c)}</div></div>`;
 }
+/* ---------- editor de composição própria ---------- */
+function startComp(src, mode) {
+  const base = src ? { c: mode === 'edit' ? src.c : nextOwnCode(), d: mode === 'edit' ? src.d : src.d, u: src.u } : { c: nextOwnCode(), d: '', u: 'un' };
+  const parts = src ? (S.base.parts[src.id] || []).map(x => x.slice()) : [];
+  if (src && !parts.length && src.b === 'SINAPI') { /* SINAPI sem abertura: vira um insumo com o preço dela */ }
+  S.ce = { id: mode === 'edit' ? src.id : null, from: src && mode !== 'edit' ? src : null, ...base, parts, mp: src && !(S.base.parts[src.id] || []).length ? +src.mp || 0 : 0, q: '' };
+  if (src && mode !== 'edit' && src.b === 'SINAPI' && !parts.length) S.ce.parts = [['COMP', src.c, 'SINAPI', src.d, src.u, 1, 0]];
+  bSel = src ? src.id : bSel; renderBases();
+}
+function nextOwnCode() { let n = 0; for (const c of S.base.comps) if (c.b !== 'SINAPI') { const m = /^RL\s*(\d+)$/i.exec(c.c); if (m) n = Math.max(n, +m[1]); } return 'RL ' + String(n + 1).padStart(3, '0'); }
+function partPrice(p) {
+  const [kind, code, bank, , , , up] = p;
+  if (kind === 'COMP') { const a = S.eng.comp(code, bank); return a ? S.eng.compPrice(a.id)[0] : 0; }
+  return bank === 'SINAPI' ? S.eng.sinapiPrice(code) : (+up || 0);
+}
+function drawCompEditor(dw) {
+  const e = S.ce, tot = e.parts.length ? e.parts.reduce((a, p) => a + (+p[5] || 0) * partPrice(p), 0) : +e.mp || 0;
+  const inp = (k, v, st) => `<input data-cf="${k}" value="${esc(v)}" style="${st || ''}">`;
+  dw.classList.remove('hidden'); dw.classList.add('wide');
+  dw.innerHTML = `<div class="dhead"><div style="flex:1"><div class="n">${e.id ? 'Editando composição própria' : 'Nova composição própria'}${e.from ? ` · a partir de ${esc(e.from.c)}` : ''}</div><h3>${esc(e.d || 'Sem descrição')}</h3></div><button class="iconbtn" data-ce="cancel" title="Cancelar">${ic('x')}</button></div>
+  <div class="dbody"><div class="sb ced" style="padding-top:12px">
+    <div class="grid3"><div class="fld"><small>Código</small>${inp('c', e.c)}</div><div class="fld" style="grid-column:span 2"><small>Unidade</small>${inp('u', e.u)}</div></div>
+    <div class="fld"><small>Descrição</small><textarea data-cf="d" class="auto" rows="2">${esc(e.d)}</textarea></div>
+    <table class="mini cet"><thead><tr><th>Código</th><th>Descrição</th><th>Und</th><th class="r">Coef.</th><th class="r">Preço</th><th class="r">Subtotal</th><th></th></tr></thead><tbody>
+    ${e.parts.map((p, i) => { const pr = partPrice(p), own = p[0] === 'INS' && p[2] !== 'SINAPI'; return `<tr><td>${esc(p[1])}<br><span class="muted" style="font-size:10.5px">${p[0] === 'COMP' ? 'comp.' : 'insumo'} ${p[2] === 'SINAPI' ? 'SINAPI' : 'próprio'}</span></td><td>${own ? `<input data-pd="${i}" value="${esc(p[3])}" style="width:100%">` : esc(p[3])}</td><td>${own ? `<input data-pu="${i}" value="${esc(p[4])}" style="width:46px">` : esc(p[4])}</td>
+      <td class="r"><input data-pc="${i}" inputmode="decimal" value="${String(p[5]).replace('.', ',')}" style="width:80px;text-align:right"></td><td class="r">${own ? `<input data-pp="${i}" inputmode="decimal" value="${brl(p[6])}" style="width:84px;text-align:right">` : brl(pr)}</td><td class="r" data-sub="${i}">${brl((+p[5] || 0) * pr)}</td><td><button class="iconbtn" data-pr="${i}" title="Remover">${ic('x')}</button></td></tr>`; }).join('') || '<tr><td colspan="7" class="muted" style="text-align:center;padding:14px">Sem itens — adicione insumos ou composições abaixo.</td></tr>'}
+    </tbody><tfoot><tr><td colspan="5">Custo unitário</td><td class="r"><b id="ceTot">${brl(tot)}</b></td><td></td></tr></tfoot></table>
+    <div class="fld" style="margin-top:10px"><small>Adicionar insumo ou composição (SINAPI ou própria)</small><input id="ceQ" placeholder="Código ou descrição" value="${esc(e.q)}"></div>
+    <div id="ceRes" class="ceres"></div>
+    <div class="row-actions"><button class="btn" data-ce="newins">+ Insumo próprio novo</button><div class="grow"></div><button class="btn" data-ce="cancel">Cancelar</button><button class="btn pri" data-ce="save">Salvar composição</button></div>
+  </div></div>`;
+  ceSearch();
+}
+function ceSearch() {
+  const q = S.ce.q, out = $('#ceRes'); if (!out) return; if (q.trim().length < 2) { out.innerHTML = ''; return; }
+  const words = nrm(q).split(/\s+/).filter(Boolean), hits = [];
+  for (const [code, v] of Object.entries(S.base.sinapi)) { const t = nrm(code + ' ' + v[0]); if (words.every(w => t.includes(w))) { hits.push(['INS', code, 'SINAPI', v[0], v[1], +v[2] || 0]); if (hits.length >= 12) break; } }
+  const cr = searchComps(q, 'all', 12); (cr.res || []).forEach(cc => { hits.push(['COMP', cc.c, cc.b, cc.d, cc.u, S.eng.compPrice(cc.id)[0]]); });
+  S.ceHits = hits;
+  out.innerHTML = hits.map((x, i) => `<div class="sres" data-ca="${i}"><div class="a">${x[2] === 'SINAPI' ? '<span class="bank sinapi">SINAPI</span>' : '<span class="bank proprio">Própria</span>'}<b>${esc(x[1])}</b><span class="muted">${x[0] === 'INS' ? 'insumo' : 'composição'} · ${esc(x[4])} · R$ ${brl(x[5])}</span></div><div class="d">${esc(x[3])}</div></div>`).join('') || '<div class="muted">Nada encontrado.</div>';
+}
+function ceRead() {
+  const e = S.ce; if (!e) return;
+  $$('#bdrawer [data-cf]').forEach(i => e[i.dataset.cf] = i.value.trim());
+  $$('#bdrawer [data-pc]').forEach(i => e.parts[+i.dataset.pc][5] = parseNum(i.value) || 0);
+  $$('#bdrawer [data-pp]').forEach(i => e.parts[+i.dataset.pp][6] = parseNum(i.value) || 0);
+  $$('#bdrawer [data-pd]').forEach(i => e.parts[+i.dataset.pd][3] = i.value.trim());
+  $$('#bdrawer [data-pu]').forEach(i => e.parts[+i.dataset.pu][4] = i.value.trim());
+}
+async function ceSave() {
+  ceRead(); const e = S.ce;
+  if (!e.c || !e.d || !e.u) return toast('Preencha código, descrição e unidade.');
+  const dup = S.base.comps.find(x => x.b === 'PRÓPRIO' && x.c.toUpperCase() === e.c.toUpperCase() && x.id !== e.id); if (dup) return toast(`Já existe uma composição própria com o código ${e.c}.`);
+  if (!e.parts.length && !(+e.mp)) return toast('Adicione pelo menos um insumo ou composição.');
+  const old = e.id && S.eng.comps.get(e.id), used = old ? S.budget.filter(r => !r.del && r.code === old.c && r.bank === old.b) : [];
+  if (old && used.length && !(await confirmBox('Salvar alterações', `Esta composição está em <b>${used.length}</b> item(ns) de orçamento. O preço deles passa a usar a nova composição${old.c !== e.c ? ' e o código muda para <b>' + esc(e.c) + '</b>' : ''}. Continuar?`, 'Salvar'))) return;
+  const id = e.id || Math.max(0, ...S.base.comps.map(x => x.id)) + 1;
+  const nc = Object.assign({}, old || {}, { id, c: e.c, b: 'PRÓPRIO', d: e.d, u: e.u, mp: e.parts.length ? 0 : +e.mp, edited: nowIso() }); delete nc.of;
+  if (old) S.base.comps[S.base.comps.indexOf(old)] = nc; else S.base.comps.push(nc);
+  if (e.parts.length) S.base.parts[id] = e.parts.map(p => p.slice()); else delete S.base.parts[id];
+  refreshEngine();
+  const rows = [], logs = [{ pid: 0, action: old ? 'COMPOSIÇÃO EDITADA' : 'COMPOSIÇÃO CRIADA', details: `${e.c} — ${e.d.slice(0, 90)}${e.from ? ' (cópia de ' + e.from.c + ')' : ''}` }];
+  if (old && old.c !== e.c) for (const r of used) { const nr = snap(r); nr.code = e.c; rows.push(nr); }
+  await commit(rows, logs, { base: { comps: S.base.comps, parts: S.base.parts } });
+  S.ce = null; bSel = id; renderBases(); toast(`Composição ${e.c} salva na base própria.`);
+}
+$('#newComp').onclick = () => startComp(null, 'new');
+$('#bdrawer').addEventListener('input', e => { if (e.target.id === 'ceQ') { S.ce.q = e.target.value; clearTimeout(S.ceT); S.ceT = setTimeout(ceSearch, 200); } });
+$('#bdrawer').addEventListener('change', e => { if (S.ce && e.target.closest('[data-pc],[data-pp]')) { ceRead(); let t = 0; S.ce.parts.forEach((p, i) => { const v = (+p[5] || 0) * partPrice(p); t += v; const td = $(`#bdrawer [data-sub="${i}"]`); if (td) td.textContent = brl(v); }); $('#ceTot').textContent = brl(t); } });
 let bqT; $('#bq').oninput = () => { clearTimeout(bqT); bqT = setTimeout(renderBases, 180); };
 $('#bChips').onclick = e => { const v = e.target.closest('[data-v]'); if (v) { bF = v.dataset.v; renderBases(); } };
-$('#btb').onclick = e => { const tr = e.target.closest('[data-c]'); if (tr) { bSel = +tr.dataset.c; renderBases(); } };
-$('#bdrawer').onclick = e => { if (e.target.closest('#bClose')) { bSel = null; renderBases(); } };
+$('#btb').onclick = e => { const tr = e.target.closest('[data-c]'); if (tr) { if (S.ce && !confirm('Descartar a edição da composição?')) return; S.ce = null; bSel = +tr.dataset.c; renderBases(); } };
+$('#bdrawer').onclick = async e => {
+  if (e.target.closest('#bClose')) { bSel = null; S.ce = null; renderBases(); return; }
+  const b = e.target.closest('[data-ce]'), a = b && b.dataset.ce, cur = bSel && S.eng.comps.get(bSel);
+  if (a === 'edit') return startComp(cur, 'edit');
+  if (a === 'copy') return startComp(cur, 'copy');
+  if (a === 'cancel') { S.ce = null; renderBases(); return; }
+  if (a === 'save') return ceSave();
+  if (a === 'newins') { ceRead(); S.ce.parts.push(['INS', 'INS ' + String(S.ce.parts.length + 1).padStart(2, '0'), 'PRÓPRIO', 'Insumo próprio', 'un', 1, 0]); return drawCompEditor($('#bdrawer')); }
+  const rm = e.target.closest('[data-pr]'); if (rm) { ceRead(); S.ce.parts.splice(+rm.dataset.pr, 1); return drawCompEditor($('#bdrawer')); }
+  const ad = e.target.closest('[data-ca]'); if (ad) { ceRead(); const x = S.ceHits[+ad.dataset.ca]; S.ce.parts.push([x[0], x[1], x[2], x[3], x[4], 1, x[0] === 'INS' && x[2] !== 'SINAPI' ? x[5] : 0]); S.ce.q = ''; drawCompEditor($('#bdrawer')); toast('Adicionado — ajuste o coeficiente.'); }
+};
 
 /* ---------- dados e backup ---------- */
 async function renderDados() {
@@ -628,6 +948,7 @@ async function renderDados() {
     <div>Espaço usado</div><div>${est ? (est.usage / 1048576).toFixed(1) + ' MB' : '—'}</div>
     <div>Proteção contra limpeza</div><div>${pers ? `<span class="tag ok">${ic('check')}Ativa</span>` : `<span class="tag w">${ic('alert')}Não ativa</span> <button class="btn sm" data-act="persist">Ativar</button>`}</div>` : '<div>Sem dados</div><div>Importe o arquivo de dados.</div>';
   $('#appInfo').innerHTML = `<div>Versão</div><div>${APP_VERSION}</div><div>Funciona sem internet</div><div>${navigator.serviceWorker && navigator.serviceWorker.controller ? `<span class="tag ok">${ic('check')}Sim</span>` : `<span class="tag w">${ic('alert')}Ainda não — abra o app instalado uma vez com internet</span>`}</div><div>Erros registrados</div><div>${JSON.parse(localStorage.getItem('rl-erros') || '[]').length}</div>`;
+  if ($('#eqText') && document.activeElement !== $('#eqText')) $('#eqText').value = S.eq ? S.eq.toText() : '';
   const lc = localStorage.getItem('rl-last-copy');
   $('#dirInfo').innerHTML = canPickDir
     ? (S.dir ? `<div>Cópias vão para a pasta <b>${esc(S.dir.name)}</b>. Com a pasta escolhida, o app também deixa uma cópia automática lá ao minimizar ou fechar (no máximo a cada 10 minutos).</div><div class="row-actions"><button class="btn" data-act="pickDir">Trocar pasta…</button><button class="btn ghost" data-act="forgetDir">Esquecer pasta</button></div>`
@@ -681,6 +1002,14 @@ document.addEventListener('click', async e => {
   try {
     if (a === 'import') { $('#fileIn').value = ''; $('#fileIn').click(); }
     if (a === 'openImport') openImport();
+    if (a === 'openProjFile') { $('#projIn').value = ''; $('#projIn').click(); }
+    if (a === 'newProj') {
+      const ok = await confirmBox('Novo orçamento', `<label class="muted">Nome</label><input id="npN" style="width:100%;font:inherit;padding:8px 10px;border:1px solid #C3CAD0;border-radius:8px;margin:4px 0 10px"><label class="muted">BDI (%)</label><input id="npB" inputmode="decimal" value="25,00" style="width:100%;font:inherit;padding:8px 10px;border:1px solid #C3CAD0;border-radius:8px;margin-top:4px">`, 'Criar');
+      if (!ok) return; const name = ($('#npN').value || '').trim() || 'Orçamento novo', bdi = parseNum($('#npB').value) || 0;
+      const pid = await addProject({ name, bdi, created: nowIso(), obs: '', from: 'Criado no aparelho' }, []); renderHome(); go('orc', pid); toast('Orçamento criado. Use a busca (lupa) para inserir composições ou importe uma lista.');
+    }
+    if (a === 'saveEq') { await saveEquiv(RLSearch.Equiv.parse($('#eqText').value)); toast('Equivalências salvas.'); renderDados(); }
+    if (a === 'resetEq') { await saveEquiv(RLSearch.DEFAULT_EQ); toast('Equivalências voltaram ao padrão.'); renderDados(); }
     if (a === 'exportWork' || a === 'exportFull') await saveCopy(a === 'exportFull');
     if (a === 'pickDir') await pickDir();
     if (a === 'forgetDir') { await S.store.setMeta('dirHandle', null); S.dir = null; renderDados(); toast('Pasta esquecida. As cópias voltam a ir para Downloads.'); }
@@ -714,7 +1043,7 @@ function impShow(title, html) { $('#impT').textContent = title; $('#impBody').in
 function impClose() { $('#imp').classList.remove('on'); }
 $('#impX').onclick = impClose;
 function nextIds(n) { let id = Math.max(900000000, ...S.budget.map(r => r.id)); return Array.from({ length: n }, () => ++id); }
-function refreshEngine() { S.eng = new Engine(S.base); S.eng.setOf(S.base.comps.filter(c => c.of).map(c => c.c + '\u0001' + c.b)); S.compIndex = S.base.comps.map(c => ({ c, t: nrm(c.c + ' ' + c.d) })); S.suggester = null; }
+function refreshEngine() { S.eng = new Engine(S.base); S.eng.setOf(S.base.comps.filter(c => c.of).map(c => c.c + '\u0001' + c.b)); S.searcher = new RLSearch.Searcher(S.base.comps, S.eq); S.suggester = null; S.sug3 = {}; S.famIdx = null; }
 const typeCard = (k, icon, t, d, dest) => `<div class="type" data-imp="${k}"><div class="ti">${ic(icon)}</div><div><b>${t}</b>${d}<br><span class="dest">${dest}</span></div></div>`;
 function openImport() {
   if (!S.eng) { toast('Importe primeiro o arquivo de dados (.rlo) com as bases.'); go('first'); return; }
@@ -843,6 +1172,16 @@ async function impLista() {
 }
 
 /* ---------- exportar sintético (Excel) ---------- */
+async function exportCheck() {
+  const al = S.alerts || [], z = al.filter(a => a.k === 'zero'), q = al.filter(a => a.k === 'qtd'), dv = al.filter(a => a.k === 'div');
+  if (z.length || q.length || dv.length) {
+    const tops = new Map(S.built.tops.map(t => [t.key, t.n + ' ' + t.d]));
+    const per = arr => { const m = new Map(); arr.forEach(a => m.set(a.top, (m.get(a.top) || 0) + 1)); return [...m].map(([k, n]) => `${n} em ${esc(tops.get(k) || k)}`).join(', '); };
+    const ok = await confirmBox('Antes de exportar', `${z.length ? `<div class="alert">${ic('alert')}<div><b>${z.length} item(ns) com quantidade zerada</b> — ${per(z)}.</div></div>` : ''}${q.length ? `<div class="alert" style="margin-top:6px">${ic('alert')}<div><b>${q.length} quantidade(s) diferente(s) da lista sem justificativa</b> — ${per(q)}.</div></div>` : ''}${dv.length ? `<div class="alert" style="margin-top:6px">${ic('alert')}<div><b>${dv.length} vínculo(s) divergente(s) não conferido(s)</b> — ${per(dv)}.</div></div>` : ''}<div class="muted" style="margin-top:10px">Você pode exportar mesmo assim, ou ver os itens antes.</div>`, 'Exportar mesmo assim');
+    if (!ok) { openVerif(); return; }
+  }
+  exportDialog();
+}
 function exportDialog() {
   const pend = S.built ? S.built.counts.sem + S.built.counts.rev + S.built.counts.custo : 0;
   impShow('Exportar orçamento sintético', `<div class="muted" style="margin-bottom:10px">Colunas do OrçaFascio: Item, Código, Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total, Peso (%).</div>

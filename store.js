@@ -125,6 +125,15 @@
         const keys = await P(s.getAllKeys()); keys.sort(); keys.slice(0, Math.max(0, keys.length - 10)).forEach(k => s.delete(k));
       });
     }
+    async deleteProject(pid) {
+      await tx(this.db, ['projects', 'budget', 'changes'], 'readwrite', async t => {
+        t.objectStore('projects').delete(pid);
+        const bk = await P(t.objectStore('budget').index('pid').getAllKeys(pid)); bk.forEach(k => t.objectStore('budget').delete(k));
+        const ck = await P(t.objectStore('changes').index('pid').getAllKeys(pid)); ck.forEach(k => t.objectStore('changes').delete(k));
+      });
+      this._saved(true);
+    }
+    async addChanges(list) { await tx(this.db, ['changes'], 'readwrite', t => { list.forEach(l => { const x = Object.assign({}, l); delete x.k; t.objectStore('changes').add(x); }); }); }
     async backups() { return tx(this.db, ['backups'], 'readonly', t => P(t.objectStore('backups').getAll())); }
     async restoreWork(w) {
       await this.keepBackup('antes de restaurar');
