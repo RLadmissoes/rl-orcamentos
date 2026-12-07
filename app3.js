@@ -742,20 +742,24 @@ function discCanon(name) {
   if (D) return String(D.id === 'inc' ? 'INC' : D.id === 'cli' ? 'CLI' : D.nome).toUpperCase();
   const k = DISC_KW.find(([w]) => n.includes(w)); return k ? k[1] : n.toUpperCase().trim();
 }
-const memDiscOf = r => discCanon((pathOf(r) || [])[0] || r.disc || '');
+/* rede pluvial tem memória própria (ex.: HID-PLU), para o “esgoto” do pluvial não se misturar com o do sanitário */
+const isPluv = path => (path || []).some(t => nrm(t).includes('pluvia'));
+const dkOf = (top, path) => { const b = discCanon(top || ''); return b !== 'PLU' && isPluv(path) ? b + '-PLU' : b; };
+const memDiscOf = r => { const p = pathOf(r) || []; return dkOf(p[0] || r.disc || '', p.length ? p : (r.grp || [])); };
 const memKey = (dk, key) => '@' + dk + '@' + key;
-function memGet(discName, d, u) { const k = mapKey(d, u), dk = memKey(discCanon(discName), k); return S.mappings[dk] != null ? S.mappings[dk] : S.mappings[k]; }
+function memGet(discName, d, u, path) { const k = mapKey(d, u), dk = memKey(dkOf(discName, path), k); return S.mappings[dk] != null ? S.mappings[dk] : S.mappings[k]; }
 function memLabel(k) { const m = /^@([^@]*)@(.*)$/.exec(k); const t = (m ? m[2] : k).split('|')[0] || k; return m ? `<span class="tag lk">só ${esc(m[1])}</span> ${esc(t)}` : `<span class="tag g">todas</span> ${esc(t)}`; }
 
 /* janela dos itens iguais: separados por disciplina; a mesma vem marcada, as outras não */
 function iguaisDlg(r, comp, cands) {
   return new Promise(res => {
     const myTop = (pathOf(r) || [])[0] || '', myDk = memDiscOf(r), by = new Map();
-    for (const o of cands) { const t = (pathOf(o) || [])[0] || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(o); }
-    const tops = [...by.keys()].sort((a, b) => (b === myTop) - (a === myTop));
+    const gk = o => { const p = pathOf(o) || []; return (p[0] || '') + (isPluv(p) ? '\u0001P' : ''); };
+    for (const o of cands) { const t = gk(o); if (!by.has(t)) by.set(t, []); by.get(t).push(o); }
+    const myG = gk(r), tops = [...by.keys()].sort((a, b) => (b === myG) - (a === myG));
     const nOf = o => (S.built.index.get(o.id) || {}).n || '';
     const m = mx(`Vincular a ${comp.c} — itens iguais`, `<div class="muted" style="margin-bottom:6px">“${esc((r.odesc || r.d).slice(0, 90))}” (${esc(r.u)}) aparece sem vínculo em mais <b>${cands.length}</b> lugar(es):</div>
-      ${tops.map((t, gi) => { const same = discCanon(t) === myDk; const g = S.built.index.get(t); return `<div class="iggrp ${same ? '' : 'other'}"><label class="igh"><input type="checkbox" data-igg="${gi}" ${same ? 'checked' : ''}> ${esc(g ? g.n + ' · ' + g.d : t)} <span class="tag ${same ? 'ok' : 'w'}">${same ? 'mesma disciplina' : 'outra disciplina'}</span><span class="n">${by.get(t).length} item(ns)</span></label>
+      ${tops.map((t, gi) => { const same = memDiscOf(by.get(t)[0]) === myDk, pl = t.endsWith('\u0001P'), tk = pl ? t.slice(0, -2) : t; const g = S.built.index.get(tk); return `<div class="iggrp ${same ? '' : 'other'}"><label class="igh"><input type="checkbox" data-igg="${gi}" ${same ? 'checked' : ''}> ${esc(g ? g.n + ' · ' + g.d : tk)}${pl ? ' <span class="tag lk">rede pluvial</span>' : ''} <span class="tag ${same ? 'ok' : 'w'}">${same ? 'mesma disciplina' : 'outra disciplina'}</span><span class="n">${by.get(t).length} item(ns)</span></label>
         ${by.get(t).map(o => `<label class="igi"><input type="checkbox" data-igi="${o.id}" data-g="${gi}" ${same ? 'checked' : ''}><span>${nOf(o)} · ${esc((pathOf(o) || []).slice(1).join(' › '))} · ${qfmt(o.qty)} ${esc(o.u)}</span></label>`).join('')}</div>`; }).join('')}
       <div style="font-weight:600;margin-top:12px">Lembrar para as próximas listas</div>
       <div class="ropts" style="margin-top:2px"><label><input type="radio" name="igm" value="disc" checked><span>Só em <b>${esc(myDk)}</b></span></label><label><input type="radio" name="igm" value="all"><span>Em todas as disciplinas</span></label><label><input type="radio" name="igm" value="none"><span>Não lembrar</span></label></div>
@@ -826,6 +830,7 @@ $('#bJoin').onclick = joinDlg;
    1.0.7 — ocultar desconsiderados no “Todos” · prévia das pendências na etapa
    ===================================================================== */
 try { S.hideExcl = localStorage.getItem('rl-hideexcl') === '1'; } catch (_) { S.hideExcl = false; }
+try { S.hideCusto = localStorage.getItem('rl-hidecusto') === '1'; } catch (_) { S.hideCusto = false; }
 function gStats() {
   if (S.gStats) return S.gStats; const m = new Map();
   if (S.built) for (const x of S.built.flat) {
@@ -843,14 +848,16 @@ function gStats() {
 function gBadges(x) {
   const o = gStats().get(x.key) || {}; let h = '';
   if (x.pend) h += `<span class="tag w gtag" data-gt="${esc(x.key)}" data-gk="p" style="margin-left:6px">${ic('alert')}${x.pend}</span>`;
+  if (o.custo && !S.hideCusto) h += `<span class="tag c gtag" data-gt="${esc(x.key)}" data-gk="c" style="margin-left:6px" title="Custo incompleto">${ic('custo')}${o.custo}</span>`;
   if (o.excl) h += `<span class="tag gx gtag" data-gt="${esc(x.key)}" data-gk="x" style="margin-left:6px">⊘ ${o.excl}</span>`;
   return h;
 }
 function gTipHtml(key, kind) {
   const o = gStats().get(key) || {}, g = S.built.index.get(key), L0 = (t, n, f) => n ? `<div class="gl" data-gf="${f}">${t}: <b>${n}</b></div>` : '';
   const ex = o.excl ? `<div class="gl" data-gf="excl">Desconsiderados: <b>${o.excl}</b>${S.hideExcl ? ' <span class="m">(ocultos)</span>' : ''}</div>` : '';
-  const body = kind === 'x' ? ex : (L0('Sem vínculo', o.sem, 'sem') + L0('Revisar vínculo', o.rev, 'rev') + L0('Custo incompleto', o.custo, 'custo') + (o.ver ? `<div class="gl" data-gf="ver">Verificação: <b>${o.ver}</b></div>` : '') + ex) || 'Sem pendências.';
-  return `<div class="h">${kind === 'x' ? '' : 'Pendências em '}${g ? esc(g.n + ' ' + g.d) : ''}</div>${body}<div class="m">Toque num tipo para filtrar o orçamento e ir até esta etapa.</div>`;
+  const cu = o.custo ? `<div class="gl" data-gf="custo">Custo incompleto: <b>${o.custo}</b>${S.hideCusto ? ' <span class="m">(avisos ocultos)</span>' : ''}</div>` : '';
+  const body = kind === 'x' ? ex : kind === 'c' ? cu : (L0('Sem vínculo', o.sem, 'sem') + L0('Revisar vínculo', o.rev, 'rev') + (o.ver ? `<div class="gl" data-gf="ver">Verificação: <b>${o.ver}</b></div>` : '') + ex) || 'Sem pendências.';
+  return `<div class="h">${kind === 'x' ? '' : kind === 'c' ? 'Custo a completar em ' : 'Pendências em '}${g ? esc(g.n + ' ' + g.d) : ''}</div>${body}<div class="m">Toque num tipo para filtrar o orçamento e ir até esta etapa.</div>`;
 }
 (() => {
   const tip = document.createElement('div'); tip.id = 'gtip'; tip.className = 'gtip'; document.body.appendChild(tip); let cur = null, hideT;
@@ -876,3 +883,27 @@ function gTipHtml(key, kind) {
   document.addEventListener('pointerdown', e => { if (!e.target.closest('#gtip') && !e.target.closest('[data-gt]')) hide(); });
   $('#tw').addEventListener('scroll', () => { if (!fine) hide(); }, { passive: true });
 })();
+
+/* 1.0.8 — trocar a composição de vários itens de uma vez: cada um fica na sua etapa/pavimento, com a mesma quantidade (sem juntar) */
+function swapStart() {
+  const ids = [...S.multi].filter(id => { const x = row(id); return x && !x.del; });
+  if (!ids.length) return toast('Marque os itens que quer trocar.');
+  S.sSwap = ids; openSearch();
+}
+async function doSwap(ids, comp) {
+  const rs = ids.map(row).filter(x => x && !x.del); if (!rs.length) return;
+  const difU = [...new Set(rs.filter(x => unitkey(x.u) !== unitkey(comp.u)).map(x => x.u))];
+  if (difU.length && !(await confirmBox('Unidades diferentes', `Há itens em <b>${difU.map(esc).join(', ')}</b> e a composição <b>${esc(comp.c)}</b> é em <b>${esc(comp.u)}</b>. As quantidades ficam como estão. Trocar assim mesmo?`, 'Trocar mesmo assim'))) return;
+  const olds = [], rows = [], logs = [];
+  for (const x of rs) {
+    if (x.code === comp.c && x.bank === comp.b) continue;
+    olds.push(snap(x)); const n = linkRow(x, comp, []); n.qty = x.qty; n.reason = 'Composição trocada'; n.warn = ''; if (x.excl) n.excl = false;
+    rows.push(n); logs.push(L(x, 'VÍNCULO', `${x.code || 'sem vínculo'} → ${comp.c} (troca em lote)`));
+  }
+  if (!rows.length) { toast('Os itens já estão nessa composição.'); return; }
+  pushUndo('trocar composição', olds); await commit(rows, logs);
+  S.multi.clear(); S.selMode = false; render();
+  const tops = new Set(rs.map(x => keyOfPath(pathOf(x))));
+  toast(`${rows.length} item(ns) trocado(s) para ${comp.c}${tops.size > 1 ? ` em ${tops.size} etapas` : ''} — cada um no seu lugar, mesma quantidade.`, 'Desfazer', () => doUndo());
+}
+$('#bSwap').onclick = swapStart;

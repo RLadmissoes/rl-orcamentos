@@ -569,3 +569,45 @@ table.params input.v{width:84px;text-align:right}table.params td.u input{width:5
 .gtip.on{display:block}.gtip .h{font-weight:700;margin-bottom:3px}.gtip b{color:#FFE58A}.gtip .m{color:#B9CBD6;font-size:11.5px;margin-top:4px}
 .gtip .gl{cursor:pointer;border-radius:6px;padding:1px 6px;margin:0 -6px}.gtip .gl:hover{background:rgba(255,255,255,.12)}
 @media (pointer:coarse){ .gtip .gl{padding:6px;margin:0 -6px} }
+
+/* 1.0.8 — custo incompleto separado das pendências (azul-acinzentado) */
+.tag.c{color:#3E5C76;background:#EAF0F6;border:1px solid #B9C9D9}
+.tag.cm{color:#7A8790;background:#F3F5F6;border:1px solid #DCE1E4;font-weight:500}
+tr.pc td:first-child{box-shadow:inset 4px 0 0 #7C97B0}
+.fchip.c:not(.on){border-color:#B9C9D9;color:#3E5C76}
+.fchip .i{width:13px;height:13px;vertical-align:-2px;margin-right:3px}
+.kc.cus{cursor:pointer}.kc.cus b{color:#3E5C76}
+/* 1.0.8 — usuários */
+.ulist{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+.urow{display:flex;gap:10px;align-items:center;border:1px solid var(--bd,#DCE1E4);border-radius:10px;padding:8px 10px;flex-wrap:wrap}
+.urow .nm{flex:1;min-width:160px}.urow .nm b{display:block}.urow .nm small{color:#52616B}
+.urow.blk{background:#F6F7F8}.urow.blk .nm b{color:#7A8790;text-decoration:line-through}
+.pendbar{background:#FFF6E5;border:1px solid #F1D29A;border-radius:10px;padding:9px 12px;margin-top:10px;color:#7A4A10;font-size:13px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+
+/* 1.0.8 — cotações */
+.bank.cot{background:#F3ECF9;color:#7A4FA0}
+.btn.cotb{background:#7A4FA0;border-color:#7A4FA0;color:#fff}
+.tag.cv{color:#B42318;background:#FDECEA;border:1px solid #F3B8B2}.tag.cuf{color:#7A4FA0;background:#F3ECF9;border:1px solid #D6C2E8}
+.scot{display:flex;gap:8px;align-items:center;padding:0 14px 8px}
+.cotx summary{cursor:pointer;font-size:12.5px;color:#005A8A}
+.cotf .grid2{display:grid;grid-template-columns:1fr 1fr;gap:8px}.cotf .grid3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+.cotf .fld input,.cotf .fld select,.cotf .fld textarea{width:100%;font:inherit;border:1px solid #C3CAD0;border-radius:8px;padding:6px 8px;box-sizing:border-box}
+#pg-cot td .tag{margin-left:4px}
+/* 1.0.8 — revisão orçamentária */
+.rvhd{display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap}
+.rvcards{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;margin-bottom:12px}
+.rvcard{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;cursor:pointer}.rvcard.on{outline:2px solid #005A8A}
+.rvcard .n{font-size:24px;font-weight:700}.rvcard .t{font-weight:600}.rvcard .d{color:var(--txt2);font-size:12px}
+.rvcard.r .n{color:#B42318}.rvcard.w .n{color:#B86A0C}.rvcard.b .n{color:#3E5C76}
+.rvsec{background:#fff;border:1px solid var(--line);border-radius:12px;margin-bottom:12px;overflow:hidden}
+.rvsec>h3{margin:0;padding:10px 14px;font-size:14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center}.rvsec>h3 .c{margin-left:auto;color:var(--txt2);font-weight:400;font-size:12.5px}
+.rvf{padding:10px 14px;border-bottom:1px solid #EEF1F3;display:grid;grid-template-columns:1fr auto;gap:6px 14px}.rvf:last-child{border-bottom:0}
+.rvf .top{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.rvf .it{color:var(--txt2);font-size:12px}
+.rvf .cmp{display:grid;grid-template-columns:80px 1fr;gap:2px 8px;font-size:13px;margin-top:4px}.rvf .cmp .k{color:var(--txt2);font-size:12px}
+.rvf .grp{font-size:12.5px;color:var(--txt2);margin-top:4px}.rvf .grp a{color:#005A8A;cursor:pointer}
+.rvf .locs{display:none;margin-top:6px;font-size:12px;background:#F8FAFB;border-radius:8px;padding:6px 9px}.rvf.open .locs{display:block}
+.rvf .rlk{cursor:pointer;color:#005A8A}
+.rvf .acts{display:flex;flex-direction:column;gap:5px;min-width:160px}
+.tag.rv{color:#B42318;background:#FDECEA;border:1px solid #F3B8B2}
+.btn.ghost{border-color:transparent;background:none;color:#005A8A}
+@media (max-width:760px){.rvf{grid-template-columns:1fr}.rvf .acts{flex-direction:row;flex-wrap:wrap;min-width:0}}

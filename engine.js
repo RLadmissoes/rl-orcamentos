@@ -151,7 +151,7 @@
             if (L.status === STATUS.SEM) counts.sem++; else if (L.status === STATUS.REV) counts.rev++;
             else if (L.status === STATUS.CUSTO) counts.custo++; else if (L.status === STATUS.EXCL) counts.excl++; else counts.ok++;
             if (r.ed) counts.ed++; if (it.of && L.status !== STATUS.EXCL) counts.of++; if (r.bdi != null) counts.bdi++;
-            if (L.status !== STATUS.OK && L.status !== STATUS.EXCL) pend++;
+            if (L.status !== STATUS.OK && L.status !== STATUS.EXCL && L.status !== STATUS.CUSTO) pend++;
           }
         });
         return { tot, pend, n };

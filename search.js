@@ -85,7 +85,7 @@
       let res = [...sc].map(([id, s]) => { const c = this.byId.get(id); return { c, s: s + boost(c) }; });
       if (opts.bank && opts.bank !== 'all') res = res.filter(x => x.c.b === opts.bank);
       res.sort((a, b) => (b.s - a.s) || ((a.c.b !== 'SINAPI') - (b.c.b !== 'SINAPI')) || (a.c.d.length - b.c.d.length));
-      const counts = { SINAPI: 0, 'PRÓPRIO': 0 }; for (const [id] of sc) counts[this.byId.get(id).b === 'SINAPI' ? 'SINAPI' : 'PRÓPRIO']++;
+      const counts = { SINAPI: 0, 'PRÓPRIO': 0, 'COTAÇÃO': 0 }; for (const [id] of sc) { const b = this.byId.get(id).b; counts[b === 'SINAPI' ? 'SINAPI' : b === 'COTAÇÃO' ? 'COTAÇÃO' : 'PRÓPRIO']++; }
       const out = codeHits.map(c => ({ c, s: 999, pct: 100 })).concat(res.slice(0, opts.limit || 60).map(x => ({ c: x.c, s: x.s, pct: Math.max(1, Math.min(99, Math.round(100 * x.s / total))) })));
       return { res: out, counts, words: [...W.keys()].filter(w => !w.includes('_')), measures: [...W.keys()].filter(w => w.includes('_') && !w.endsWith('_in')), q };
     }

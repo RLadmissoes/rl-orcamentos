@@ -56,7 +56,9 @@ async function impLista() {
   if (!sheets.length) { toast('Não encontrei materiais (colunas Descrição / Quantidade / Unidade) nesta planilha.', null, null, 10000); return; }
   const multi = sheets.length > 1, summ = sheets.find(s => RLImport.isSummarySheet(s.name));
   const disc = RLImport.guessDiscipline(f.name);
-  const opts = S.projects.map(p => `<option value="${p.id}">Orçamento: ${esc(p.name)}</option>`).join('') + '<option value="new" selected>Orçamento novo</option>';
+  /* 1.0.8: com um orçamento aberto, o destino padrão é ele (antes vinha “Orçamento novo”) */
+  const openP = proj(), ordP = openP ? [openP].concat(S.projects.filter(p => p !== openP)) : S.projects;
+  const opts = ordP.map(p => `<option value="${p.id}" ${p === openP ? 'selected' : ''}>Orçamento: ${esc(p.name)}${p === openP ? ' (aberto)' : ''}</option>`).join('') + `<option value="new" ${openP ? '' : 'selected'}>Orçamento novo</option>`;
   const pavDefault = multi && sheets.filter(s => s !== summ).length > 1;
   impShow('Importar lista de materiais', `<div class="muted" style="margin-bottom:10px">${ic('file', 'vertical-align:-3px')} ${esc(f.name)} · ${sheets.length} aba(s) com materiais</div>
    <div class="opt"><div style="font-weight:600">Como importar <span class="muted" style="font-weight:400">(vale para todas as disciplinas)</span></div>
@@ -130,7 +132,7 @@ function qiPlan(sheets, mode, chosen, disc, summ, skip) {
   const A = RR.apply(B.items, D, resolveCode);
   for (const r of A.rows) if (!r.code) {
     if (r.excl) continue;
-    const cid = memGet(disc, r.d, r.u), c = cid != null && S.eng.comps.get(cid);
+    const cid = memGet(disc, r.d, r.u, r.grp), c = cid != null && S.eng.comps.get(cid);
     if (c && !RLMatch.warnings(r.d, c.d, (r.grp || []).join(' ')).length && unitkey(r.u) === unitkey(c.u)) { r.code = c.c; r.bank = c.b; r.cd = c.d; r.cu = c.u; r.reason = 'Associação previamente aprovada'; }
   }
   const M = RR.merge(A.rows);
@@ -401,11 +403,11 @@ async function updateBase() {
   busy(true, 'Lendo arquivo(s)…'); let P, plan;
   try {
     const list = []; for (const f of files) list.push({ name: f.name, sheets: await RLXlsx.readXlsx(f) });
-    P = RLImport.parseCompFiles(list); plan = RLImport.planBase(P.comps, S.base.comps, S.base.parts);
+    P = RLImport.parseCompFiles(list); plan = RLImport.planBase(P.comps, S.base.comps.filter(c => c.b !== 'COTAÇÃO'), S.base.parts);
   } catch (err) { busy(false); logErr(err, 'base própria'); return toast('Não consegui ler: ' + err.message, null, null, 12000); }
   busy(false);
   if (!P.comps.size) return toast('Não encontrei composições próprias nesses arquivos (analítico do OrçaFascio ou composição avulsa).', null, null, 12000);
-  const own = S.base.comps.filter(c => c.b !== 'SINAPI').length, onlyApp = own - plan.fill.length - plan.update.length - plan.same.length;
+  const own = S.base.comps.filter(c => c.b !== 'SINAPI' && c.b !== 'COTAÇÃO').length, onlyApp = own - plan.fill.length - plan.update.length - plan.same.length;
   const effect = baseEffect(plan);
   const L2 = (arr, f) => arr.slice(0, 300).map(f).join('') + (arr.length > 300 ? `<div class="muted">… e mais ${arr.length - 300}</div>` : '');
   impShow('Atualizar base própria', `<div class="muted" style="margin-bottom:8px">${P.src.map(s => `${ic('file', 'vertical-align:-3px')} ${esc(s.name)} · ${s.n} composição(ões) · ${s.tipo}`).join('<br>')}</div>
