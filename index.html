@@ -73,7 +73,7 @@
         <span class="selmode" id="selmode">Seleção de vários <button class="btn sm" id="selOff">Sair</button></span>
         <div class="grow"></div>
         <div class="seg" id="lvl"></div>
-        <div class="filter sm"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar"></div>
+        <div class="filter sm"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar"></div><button class="btn sm pri hidden" id="pasteBtn"></button>
       </div>
       <div class="work">
         <div class="tablewrap" id="tw">
@@ -83,7 +83,8 @@
           </table>
           <div class="bulk" id="bulk"><span id="bulkN">0 selecionados</span>
             <button class="btn sm" id="bApprove">Aprovar 1ª sugestão</button>
-            <button class="btn sm" id="bExcl">Desconsiderar</button>
+            <button class="btn sm" id="bCopy">Copiar</button><button class="btn sm" id="bCut">Recortar</button><button class="btn sm" id="bMove">Mover para etapa</button><button class="btn sm" id="bUnlink">Desvincular</button>
+            <button class="btn sm" id="bExcl">Desconsiderar</button><button class="btn sm red" id="bDel">Excluir</button>
             <button class="btn sm" id="bClear">Limpar</button>
           </div>
         </div>
@@ -94,7 +95,7 @@
 
     <!-- COMPOSIÇÕES -->
     <div id="pg-bases" style="display:none;flex-direction:column;flex:1;min-height:0">
-      <div class="top"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span><button class="btn pri" id="newComp">+ Nova composição própria</button></div>
+      <div class="top btop"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span><button class="btn" onclick="openRules()">Regras por disciplina</button><button class="btn" onclick="updateBase()">⟳ Atualizar base própria</button><button class="btn pri" id="newComp">+ Nova composição própria</button></div>
       <div class="tools"><div class="filter" style="width:420px"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="bq" placeholder="Código ou descrição"></div><div class="minichips" id="bChips" style="margin:0"></div></div>
       <div class="work"><div class="tablewrap"><table><thead><tr><th>Banco</th><th>Código</th><th>Descrição</th><th>Und</th><th class="r">Custo unit.</th></tr></thead><tbody id="btb"></tbody></table></div>
       <aside class="drawer hidden" id="bdrawer"></aside></div>
@@ -112,11 +113,13 @@
         <div class="row-actions"><button class="btn pri" data-act="exportWork">Salvar cópia do trabalho</button><button class="btn" data-act="shareWork">Compartilhar…</button></div></div>
       <div class="pcard"><h3>Cópia completa</h3><div class="muted">Trabalho + bases SINAPI e própria. Serve para instalar em outro aparelho. Arquivo maior.</div>
         <div class="row-actions"><button class="btn" data-act="exportFull">Salvar cópia completa</button></div></div>
-      <div class="pcard"><h3>Importar arquivo</h3><div class="muted">Arquivo de dados vindo do PC (substitui tudo neste aparelho — antes é guardada uma cópia do trabalho atual).</div>
+      <div class="pcard"><h3>Importar arquivo</h3><div class="muted">Arquivo de dados vindo do PC ou cópia completa (substitui tudo neste aparelho — antes é guardada uma cópia do trabalho atual). Arquivo de <b>atualização da SINAPI</b> ou de <b>regras</b>: só troca os preços SINAPI / as regras, sem mexer nos orçamentos.</div>
         <div class="row-actions"><button class="btn" data-act="import">Importar arquivo de dados</button></div></div>
       <div class="pcard"><h3>Cópias automáticas</h3><div class="muted">O aplicativo guarda sozinho uma cópia do trabalho ao abrir (uma por dia) e antes de importar. Ficam as 10 últimas.</div><div id="bkList" style="margin-top:8px"></div></div>
-      <div class="pcard"><h3>Equivalências da busca</h3><div class="muted">Uma por linha, palavras separadas por “=”. Valem na busca, nas sugestões e nos avisos (ex.: <b>joelho = cotovelo</b>, <b>maleavel = galvanizado</b>).</div>
-        <textarea id="eqText" class="auto" style="min-height:120px;margin-top:8px;font-family:inherit"></textarea><div class="row-actions"><button class="btn pri" data-act="saveEq">Salvar equivalências</button><button class="btn" data-act="resetEq">Voltar ao padrão</button></div></div>
+      <div class="pcard"><h3>Vínculos aprendidos <span class="muted" id="mapN"></span></h3><div class="muted">A memória que vincula sozinho os itens iguais nas próximas importações. Corrija ou exclua o que estiver errado.</div>
+        <div style="display:flex;gap:8px;margin:8px 0"><input id="mapQ" placeholder="Procurar item ou composição" style="flex:1;font:inherit;padding:6px 8px;border:1px solid #C3CAD0;border-radius:8px"><button class="btn sm" id="mapSelAll">Marcar todos</button><button class="btn sm red" id="mapDelSel">Excluir marcados</button></div><div id="mapList" class="llist"></div></div>
+      <div class="pcard"><h3>Equivalências da busca</h3><div class="muted">Palavras que a busca e as sugestões tratam como iguais (ex.: <b>joelho = cotovelo</b>).</div>
+        <div id="eqList" class="llist" style="margin-top:8px"></div><div class="row-actions"><button class="btn" id="eqAdd">+ Nova equivalência</button><button class="btn pri" id="eqSave">Salvar</button><button class="btn" id="eqReset">Voltar ao padrão</button></div></div>
       <div class="pcard"><h3>Aplicativo</h3><div class="kv" id="appInfo"></div><div class="row-actions"><button class="btn" data-act="checkUpdate">Procurar atualização</button></div></div>
     </div>
   </div>
@@ -136,9 +139,11 @@
 <script src="match.js"></script>
 <script src="search.js"></script>
 <script src="verify.js"></script>
+<script src="rules.js"></script>
 <script src="xlsx.js"></script>
 <script src="importers.js"></script>
 <script src="store.js"></script>
 <script src="app.js"></script>
+<script src="app2.js"></script>
 </body>
 </html>

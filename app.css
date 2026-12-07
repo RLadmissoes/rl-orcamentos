@@ -206,7 +206,7 @@ textarea.auto{width:100%;resize:none;border:1px solid var(--line2);border-radius
 .ctx small{margin-left:auto;color:var(--txt2);font-size:11px}
 
 /* Avisos */
-.toasts{position:fixed;right:18px;bottom:18px;display:flex;flex-direction:column;gap:8px;z-index:80}
+.toasts{position:fixed;left:50%;transform:translateX(-50%);bottom:18px;display:flex;flex-direction:column;align-items:center;gap:8px;z-index:80;pointer-events:none}.toasts .toast{pointer-events:auto}
 .toast{background:#17384B;color:#fff;border-radius:9px;padding:10px 12px;display:flex;align-items:center;gap:10px;min-width:280px;max-width:420px;box-shadow:0 10px 26px rgba(8,45,64,.3);animation:tin .18s ease}
 .toast .iconbtn{color:#BFD6E2}
 .toast .iconbtn:hover{background:#24506A;color:#fff}
@@ -420,3 +420,38 @@ body.full .fullx{display:grid}
 .ced .cet input{font:inherit;padding:4px 6px;border:1px solid #C3CAD0;border-radius:5px}
 .ced .ceres{max-height:260px;overflow:auto;margin-top:6px}
 .ced .row-actions{display:flex;gap:8px;margin-top:12px}.ced .row-actions .grow{flex:1}
+/* 1.0.4 */
+.tag.y{background:#FFF3B0;color:#6B5600;border:1px solid #E6C84A}.tag.g{background:#EEF1F3;color:#5E6B73}
+tr.row.yel td{background:#FFF8D2}
+tr.row.yel.sel td{background:#FCEFA8}
+.mem{border:1px solid var(--line);border-radius:8px}.mem>div{padding:7px 10px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:flex-start}.mem>div:last-child{border-bottom:0}
+.mem .abs{color:#7A8790;background:#F6F8F9}.mem .q{margin-left:auto;font-weight:600;white-space:nowrap}.mem small{color:#7A8790}
+.kv4{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin:8px 0}.kv4>div{border:1px solid var(--line);border-radius:8px;padding:7px 10px;background:#fff}.kv4 small{display:block;color:#52616B}.kv4 b{font-size:18px}
+.kv4 .g{background:#E3F3EA;border-color:#A9D8BE}.kv4 .w{background:var(--warnbg);border-color:var(--warnbd)}
+.bl{padding:5px 0;border-bottom:1px solid #EDF2F5;font-size:12.5px}
+details{margin:6px 0}details summary{cursor:pointer;padding:4px 0}
+.note{background:var(--blueBg);color:var(--blueTx);border-radius:8px;padding:8px 12px;display:flex;gap:8px;align-items:flex-start}
+.gm{display:inline-block;margin-left:6px;padding:0 7px;border-radius:6px;color:#52616B;font-weight:700;cursor:pointer;line-height:18px}
+.gm:hover{background:rgba(0,0,0,.08)}
+.ctx .danger{color:#B42318}.ctx .ctxh{font-weight:700;padding:6px 10px 4px;color:#52616B;font-size:12px;cursor:default}
+.ctx .ctxh:hover{background:none}
+.btn.red{color:#B42318;border-color:#E8B4AE}
+.bulk .btn.red{color:#fff;background:#8E2A21;border-color:#8E2A21}
+.gchoose{max-height:50vh;overflow:auto;border:1px solid var(--line);border-radius:8px}.gchoose label{display:block;padding:6px 8px;border-bottom:1px solid #EDF2F5;cursor:pointer}
+.modal .box:has(.gchoose){max-width:560px}
+.llist{max-height:340px;overflow:auto}.lrow{display:flex;gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid #EDF2F5}.lrow .grow{flex:1;min-width:0}
+#rulesUI{position:fixed;inset:0;z-index:60;background:#F4F6F8;display:none;flex-direction:column}#rulesUI.on{display:flex}
+#rulesUI .chead{display:flex;align-items:center;gap:8px;padding:10px 16px;background:#fff;border-bottom:1px solid var(--line);flex-wrap:wrap}
+#rulesUI .chead select{font:inherit;font-weight:600;padding:5px 8px;border:1px solid #C3CAD0;border-radius:8px}
+#rulesUI .cbody{flex:1;overflow:auto;padding:14px 16px;max-width:1300px;margin:0 auto;width:100%}
+#rulesUI .card{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 14px;margin-bottom:12px}#rulesUI h3{margin:0 0 8px;font-size:14px}
+#rulesUI .rt{width:100%;border-collapse:collapse;margin-bottom:8px}#rulesUI .rt th{background:var(--head);text-align:left;padding:6px;font-size:12px}#rulesUI .rt td{padding:4px;border-bottom:1px solid #EDF2F5;vertical-align:top}
+#rulesUI input:not([type=checkbox]){font:inherit;padding:5px 7px;border:1px solid #C3CAD0;border-radius:6px}
+#rulesUI .ra{white-space:nowrap;width:110px}#rulesUI .rrow{display:flex;gap:16px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+#rulesUI label.opt{display:flex;gap:8px;align-items:center;padding:4px 0}
+#pasteBtn.hidden{display:none}
+@media (max-width:900px){.kv4{grid-template-columns:1fr 1fr}}
+#rulesUI .ra>*{display:inline-flex;vertical-align:middle}
+.top.btop{flex-wrap:wrap;height:auto;min-height:56px;row-gap:6px;padding-top:6px;padding-bottom:6px}
+@media (max-width:1000px){.top.btop #baseInfo{display:none}}
+.sug .top1 .tag.ok{font-size:10.5px;padding:0 6px}

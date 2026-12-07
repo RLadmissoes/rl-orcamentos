@@ -134,6 +134,12 @@
       this._saved(true);
     }
     async addChanges(list) { await tx(this.db, ['changes'], 'readwrite', t => { list.forEach(l => { const x = Object.assign({}, l); delete x.k; t.objectStore('changes').add(x); }); }); }
+    async deleteBackup(at) { await tx(this.db, ['backups'], 'readwrite', t => { t.objectStore('backups').delete(at); }); }
+    async deleteMappings(keys) { await tx(this.db, ['mappings'], 'readwrite', t => { keys.forEach(k => t.objectStore('mappings').delete(k)); }); this._saved(true); }
+    async saveBaseAll(base, info) {
+      await tx(this.db, ['base', 'meta'], 'readwrite', t => { const b = t.objectStore('base'); b.put(base.comps, 'comps'); b.put(base.parts, 'parts'); b.put(base.sinapi, 'sinapi'); t.objectStore('meta').put(info, 'dataInfo'); });
+      this._saved(true);
+    }
     async backups() { return tx(this.db, ['backups'], 'readonly', t => P(t.objectStore('backups').getAll())); }
     async restoreWork(w) {
       await this.keepBackup('antes de restaurar');

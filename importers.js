@@ -66,10 +66,66 @@
       if (/c[oó]digo/i.test(txt(r[1])) && /banco/i.test(txt(r[2]))) { const hd = Array.from(r, txt); C = { und: hd.findIndex(x => /^und/i.test(x)), q: hd.findIndex(x => /^quant/i.test(x)), vu: hd.findIndex(x => /^valor unit/i.test(x)) }; continue; }
       if (!C) continue;
       if (a === 'Composição') { const bank = bankOf(r[2]); const code = codeKey(r[1], bank); cur = { c: code, b: bank, d: txt(r[3]), u: txt(r[C.und]), mp: num(r[C.vu]) || 0, parts: [] }; if (!res.has(code + '\u0001' + bank)) res.set(code + '\u0001' + bank, cur); else cur = null; continue; }
-      if (cur && (a === 'Composição Auxiliar' || a === 'Insumo')) { const bank = bankOf(r[2]); cur.parts.push([a === 'Insumo' ? 'INS' : 'COMP', codeKey(r[1], bank), bank, txt(r[3]), txt(r[C.und]), num(r[C.q]) || 0, num(r[C.vu]) || 0]); continue; }
+      if (cur && (a === 'Composição Auxiliar' || a === 'Insumo')) { const bank = bankOf(r[2]), other = bank !== 'SINAPI' && !/pr[oó]pri/i.test(txt(r[2])); cur.parts.push([a === 'Insumo' || other ? 'INS' : 'COMP', codeKey(r[1], bank), bank, txt(r[3]), txt(r[C.und]), num(r[C.q]) || 0, num(r[C.vu]) || 0]); continue; }
       if (/MO sem LS|Valor do BDI|Quant\. =>/.test(String(r[4] || '') + String(r[0] || '') + String(r[2] || ''))) cur = null;
     }
     return res;
+  }
+  /* composição avulsa exportada do OrçaFascio ("Composição Própria - COMP 836") */
+  function parseAvulsa(sheet) {
+    const res = new Map(); let head = {}, cur = null;
+    for (const r of sheet.rows) {
+      if (!r || !r.length) continue;
+      const a = txt(r[0]), b = txt(r[1]), v = txt(r[2]) || b;
+      if (!cur) {
+        if (/^c[oó]digo$/i.test(b) && /descri/i.test(txt(r[2]))) { if (!head.c) return res; cur = { c: codeKey(head.c, 'PRÓPRIO'), b: 'PRÓPRIO', d: head.d || '', u: head.u || '', mp: head.mp || 0, parts: [] }; res.set(cur.c + '\u0001PRÓPRIO', cur); continue; }
+        if (/^c[oó]digo$/i.test(a)) head.c = v; else if (/^descri/i.test(a)) head.d = v; else if (/^unidade$/i.test(a)) head.u = v;
+        else if (/sem desonera/i.test(a)) head.mp = num(r[2] != null ? r[2] : r[1]);
+        continue;
+      }
+      if (a !== 'C' && a !== 'I') continue;
+      const m = /^(.*\S)\s+(\S+)$/.exec(b); if (!m) continue;
+      const bankTxt = m[2], bank = bankOf(bankTxt), other = bank !== 'SINAPI' && !/pr[oó]pri/i.test(bankTxt);
+      const kind = a === 'C' && !other ? 'COMP' : 'INS';
+      cur.parts.push([kind, codeKey(m[1], bank), bank, txt(r[2]), txt(r[4]), num(r[7]) || 0, num(r[5]) || 0]);
+    }
+    return res;
+  }
+  function isAvulsa(sheet) { return (sheet.rows || []).slice(0, 4).some(r => r && /^composi[cç][aã]o pr[oó]pria/i.test(txt(r[0]))); }
+  /* lê um ou vários arquivos (analítico de qualquer orçamento, "Composições com Preço Unitário" ou avulsa) */
+  function parseCompFiles(files) {
+    const all = new Map(), src = [];
+    for (const { name, sheets } of files) for (const sh of sheets) {
+      const m = isAvulsa(sh) ? parseAvulsa(sh) : parseCpu(sh); let n = 0;
+      for (const [k, c] of m) if (c.b !== 'SINAPI') { all.set(k, c); n++; }
+      if (n) src.push({ name, sheet: sh.name, n, tipo: isAvulsa(sh) ? 'avulsa' : 'analítico' });
+    }
+    return { comps: all, src };
+  }
+  const normCode = c => { const s = txt(c).toUpperCase(); return /^\d+$/.test(s) ? String(parseInt(s, 10)) : s; };
+  const normTxt = s => txt(s).toUpperCase();
+  const sig = parts => JSON.stringify((parts || []).map(p => [p[0], normCode(p[1]), p[2], +(+p[5] || 0).toFixed(6), p[2] === 'SINAPI' ? 0 : +(+p[6] || 0).toFixed(4)]).sort((a, b) => (a[1] + a[0]).localeCompare(b[1] + b[0])));
+  /* 1.0.4: o OrçaFascio sempre vence — cria, completa e atualiza; nunca apaga */
+  function planBase(cpu, comps, parts) {
+    const idx = baseIndex(comps); let nextId = comps.reduce((m, c) => Math.max(m, c.id), 0) + 1;
+    const create = [], fill = [], update = [], same = [];
+    for (const [k, c] of cpu) {
+      const ex = idx.get(k);
+      if (!ex) { create.push({ comp: { id: nextId++, c: c.c, b: 'PRÓPRIO', d: c.d, u: c.u, mp: c.mp, from: 'OrçaFascio' }, parts: c.parts }); continue; }
+      const old = parts[ex.id] || [];
+      if (ex.of || !old.length) { fill.push({ comp: ex, parts: c.parts, d: c.d, u: c.u, mp: c.mp }); continue; }
+      const what = [];
+      if (normTxt(ex.d) !== normTxt(c.d)) what.push('descrição');
+      if (normTxt(ex.u) !== normTxt(c.u)) what.push(`unidade ${ex.u} → ${c.u}`);
+      if (sig(old) !== sig(c.parts)) {
+        const om = new Map(old.map(p => [normCode(p[1]), p])), nm = new Map(c.parts.map(p => [normCode(p[1]), p]));
+        for (const [code, p] of nm) { const o = om.get(code); if (!o) what.push('+ ' + code); else { if (o[0] !== p[0]) what.push(`${code}: ${o[0] === 'COMP' ? 'composição auxiliar' : 'insumo'} → ${p[0] === 'COMP' ? 'composição auxiliar' : 'insumo'}`); if (Math.abs((+o[5] || 0) - (+p[5] || 0)) > 1e-6) what.push(`coef. ${code}: ${o[5]} → ${p[5]}`); if (p[2] !== 'SINAPI' && Math.abs((+o[6] || 0) - (+p[6] || 0)) > 1e-4) what.push(`preço ${code}: ${o[6]} → ${p[6]}`); } }
+        for (const code of om.keys()) if (!nm.has(code)) what.push('− ' + code);
+        if (!what.length) what.push('itens');
+      }
+      if (what.length) update.push({ comp: ex, parts: c.parts, d: c.d, u: c.u, what }); else same.push(ex);
+    }
+    return { create, fill, update, same };
   }
   /* decide o que muda na base própria: completa as "sem abertura", cria as que faltam, (opcional) atualiza as existentes */
   function planCpu(cpu, comps, parts, updateExisting) {
@@ -108,7 +164,65 @@
     for (const [k, v] of [['IRRI', 'IRRIGAÇÃO'], ['HID', 'HIDRÁULICA'], ['INC', 'INCÊNDIO'], ['PLU', 'PLUVIAL'], ['SAN', 'SANITÁRIA'], ['GAS', 'GÁS'], ['ELE', 'ELÉTRICA']]) if (s.includes('-' + k + '-') || s.startsWith(k + '-') || s.includes('-' + k)) return v;
     return s;
   }
-  function isSummarySheet(name) { return /resumo|tudo|geral|total/i.test(name); }
+  function isSummarySheet(name) { return /resumo|tudo|geral|total|complet/i.test(name); }
+  /* 1.0.4 — leitura pela estrutura da lista (não por nomes fixos):
+     títulos (linha com 1 célula) antes do cabeçalho: o último é a CATEGORIA, o anterior é a REDE, os de antes (título da lista/pavimento) são ignorados.
+     Rede "Nome (Local)" = sub-rede de um local. */
+  function parseQi2(rows) {
+    const out = []; let rede = 'Geral', cat = '', headers = null, run = [];
+    const isTitle = vals => { const f = vals.filter(v => v); return f.length === 1 && vals[0]; };
+    for (const row of rows) {
+      const vals = Array.from(row || [], x => (x == null ? '' : String(x).trim()));
+      if (!vals.some(v => v)) continue;
+      const keys = vals.map(lnorm);
+      if (keys.includes('descricao') && keys.includes('quantidade')) {
+        headers = {}; keys.forEach((k, i) => { if (!(k in headers)) headers[k] = i; });
+        if (run.length) { cat = run[run.length - 1]; if (run.length >= 2) rede = run[run.length - 2]; }
+        run = []; continue;
+      }
+      if (isTitle(vals)) { const t = keys[0]; if (t.startsWith('lista de materiais') || t.startsWith('altoqi')) continue; run.push(vals[0]); continue; }
+      if (!headers) continue;
+      const get = k => { const i = headers[k]; return i != null && i < vals.length ? vals[i] : ''; };
+      const q = parseFloat(get('quantidade').replace(',', '.')); if (!(q > 0) || !get('descricao') || !get('unidade')) continue;
+      const m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(rede);
+      out.push({ rede: m ? m[1].trim() : rede, local: m ? m[2].trim() : '', cat, d: [cat, get('descricao'), get('item')].filter(Boolean).join(' — '), q, u: get('unidade') });
+    }
+    return out;
+  }
+  /* monta os itens: sub-rede com mais de uma rede do mesmo local = item próprio; com uma rede só = subgrupo do pavimento */
+  function buildQi2(sheets, mode, chosen, disc) {
+    const parsed = sheets.filter(sh => chosen.includes(sh.name)).map(sh => ({ sh, list: parseQi2(sh.rows) }));
+    const redesOf = new Map(), sheetsOf = new Map();
+    for (const { sh, list } of parsed) for (const e of list) if (e.local) {
+      const k = lnorm(e.local); if (!redesOf.has(k)) { redesOf.set(k, new Set()); sheetsOf.set(k, new Set()); }
+      redesOf.get(k).add(lnorm(e.rede)); sheetsOf.get(k).add(sh.name);
+    }
+    const groups = new Map(), order = [], locais = new Map();
+    for (const { sh, list } of parsed) for (const e of list) {
+      const pav = mode === 'pav' && parsed.length > 1 ? [sh.name] : [];
+      let grp;
+      if (e.local && redesOf.get(lnorm(e.local)).size > 1) { grp = [e.local].concat(sheetsOf.get(lnorm(e.local)).size > 1 ? pav : [], [e.rede]); locais.set(e.local, 'item'); }
+      else if (e.local) { grp = [disc].concat(pav, [e.rede + ' – ' + e.local]); locais.set(e.local, 'sub'); }
+      else grp = [disc].concat(pav, [e.rede]);
+      const k = grp.join('\u0001') + '\u0002' + e.d + '\u0002' + e.u;
+      if (!groups.has(k)) { groups.set(k, { grp, d: e.d, u: e.u, qty: 0, rede: e.rede, local: e.local, sheet: sh.name }); order.push(k); }
+      groups.get(k).qty += e.q;
+    }
+    const items = order.map(k => { const g = groups.get(k); return Object.assign(g, { qty: Math.round(g.qty * 10000) / 10000 }); });
+    return { items, locais: [...locais].map(([n, t]) => ({ n, t, redes: [...redesOf.get(lnorm(n))] })) };
+  }
+  /* conferência: soma das abas de pavimento × aba completa (por rede/local + descrição) */
+  function compareSummary(sheets, pavNames, summName) {
+    const key = e => lnorm(e.rede + '|' + e.local + '|' + e.d + '|' + e.u);
+    const add = (m, list) => list.forEach(e => { const k = key(e); const x = m.get(k) || { e, q: 0 }; x.q += e.q; m.set(k, x); });
+    const A = new Map(), B = new Map();
+    sheets.filter(s => pavNames.includes(s.name)).forEach(s => add(A, parseQi2(s.rows)));
+    const sm = sheets.find(s => s.name === summName); if (!sm) return [];
+    add(B, parseQi2(sm.rows));
+    const out = [];
+    for (const k of new Set([...A.keys(), ...B.keys()])) { const a = A.get(k), b = B.get(k), qa = a ? a.q : 0, qb = b ? b.q : 0; if (Math.abs(qa - qb) > 0.05) { const e = (a || b).e; out.push({ rede: e.rede, local: e.local, d: e.d, u: e.u, pav: Math.round(qa * 100) / 100, comp: Math.round(qb * 100) / 100 }); } }
+    return out;
+  }
   /* sheets: [{name, rows}], mode: 'tudo' | 'pav', chosen: nomes das abas */
   function buildQi(sheets, mode, chosen, disc) {
     const groups = new Map();
@@ -155,6 +269,6 @@
     return { name: 'Sintético', cols: [10, 14, 9, 70, 7, 12, 14, 16, 16, 9], rows, merges, freeze: hdr + 1, pend, total: totalOut };
   }
 
-  const api = { parseOrcaFascio, parseCpu, planCpu, parseQiSheet, buildQi, guessDiscipline, isSummarySheet, sinteticoSheet, codeKey, num };
+  const api = { parseOrcaFascio, parseCpu, planCpu, parseAvulsa, isAvulsa, parseCompFiles, planBase, parseQiSheet, buildQi, parseQi2, buildQi2, compareSummary, guessDiscipline, isSummarySheet, sinteticoSheet, codeKey, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLImport = api;
 })(typeof self !== 'undefined' ? self : globalThis);

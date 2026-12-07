@@ -105,9 +105,13 @@
 
     /* árvore com níveis livres: cada linha tem grp = [etapa, subetapa, ...] (linhas antigas: [disc, sub]).
        Ordem dos grupos: proj.gord (ordem do arquivo) ou alfabética; itens por ord. Numeração refeita sempre. */
-    build(rows, bdi, gord) {
+    build(rows, bdi, gord, egroups) {
       gord = gord || {};
       const root = { key: '', kids: new Map(), items: [], depth: 0 };
+      for (const path of (egroups || [])) { /* etapas criadas vazias */
+        let node = root, key = '';
+        for (let i = 0; i < path.length; i++) { key = key ? key + '\u0001' + path[i] : path[i]; if (!node.kids.has(path[i])) node.kids.set(path[i], { key, d: path[i], kids: new Map(), items: [], depth: i + 1 }); node = node.kids.get(path[i]); }
+      }
       for (const r of rows) {
         if (r.del) continue;
         const path = r.grp && r.grp.length ? r.grp : [r.disc || 'MANUAL', r.sub || 'Geral'];
