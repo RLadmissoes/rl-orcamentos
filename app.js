@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.6';
+const APP_VERSION = '1.0.7';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -23,6 +23,7 @@ const I = {
   pen: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/>', msg: '<path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>',
   clock: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', layers: '<path d="m12 2 10 5-10 5L2 7z"/><path d="m2 17 10 5 10-5"/><path d="m2 12 10 5 10-5"/>',
   spark: '<path d="M12 3l1.9 5.8L20 10l-6.1 1.9L12 18l-1.9-6.1L4 10l6.1-1.2z"/>',
+  eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M2 2l20 20M6.6 6.6A13.5 13.5 0 0 0 2 12s3 7 10 7a9.7 9.7 0 0 0 5.4-1.6M10.7 5.1A10.4 10.4 0 0 1 12 5c7 0 10 7 10 7a13 13 0 0 1-1.7 2.7"/>',
   trash: '<path d="M3 6h18M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>',
   search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>', plus: '<path d="M5 12h14M12 5v14"/>', info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4M12 8h.01"/>',
@@ -217,6 +218,7 @@ const isPend = st => st === STATUS.SEM || st === STATUS.REV || st === STATUS.CUS
 function passes(it) {
   const r = it.r;
   if (S.q) { const s = nrm((r.code || '') + ' ' + r.d + ' ' + (r.odesc || '') + ' ' + (r.onum || '')); if (!S.q.split(/\s+/).every(w => s.includes(w))) return false; }
+  if (S.filt === 'all' && S.hideExcl && it.status === STATUS.EXCL) return false;
   switch (S.filt) { case 'sem': return it.status === STATUS.SEM; case 'rev': return it.status === STATUS.REV; case 'custo': return it.status === STATUS.CUSTO; case 'ed': return !!r.ed; case 'excl': return it.status === STATUS.EXCL; case 'of': return it.of && it.status !== STATUS.EXCL; case 'bdi': return r.bdi != null; }
   return true;
 }
@@ -252,14 +254,14 @@ function renderHeader(B) {
   $('#focoBtn').classList.toggle('on', S.foco.size > 0); $('#focoClear').style.display = S.foco.size ? '' : 'none';
   // chips de filtro (só os que existem)
   const chip = (f, label, n, w) => (f === 'all' || n) ? `<span class="fchip ${w ? 'w' : ''} ${S.filt === f ? 'on' : ''}" data-f="${f}">${label}${f === 'all' ? '' : ` <span class="n">${n}</span>`}</span>` : '';
-  $('#chips').innerHTML = chip('all', 'Todos', 1) + chip('sem', 'Sem vínculo', c.sem, 1) + chip('rev', 'Revisar vínculo', c.rev, 1) + chip('custo', 'Custo incompleto', c.custo, 1) + chip('of', 'Do OrçaFascio', c.of) + chip('bdi', 'BDI diferenciado', c.bdi) + chip('ed', 'Editados', c.ed) + chip('excl', 'Desconsiderados', c.excl);
+  $('#chips').innerHTML = chip('all', 'Todos', 1) + chip('sem', 'Sem vínculo', c.sem, 1) + chip('rev', 'Revisar vínculo', c.rev, 1) + chip('custo', 'Custo incompleto', c.custo, 1) + chip('of', 'Do OrçaFascio', c.of) + chip('bdi', 'BDI diferenciado', c.bdi) + chip('ed', 'Editados', c.ed) + (c.excl ? `<span class="dz">${chip('excl', 'Desconsiderados', c.excl)}<button class="eye ${S.hideExcl ? 'off' : ''}" data-eye title="${S.hideExcl ? 'Desconsiderados ocultos no Todos — toque para mostrar' : 'Ocultar os desconsiderados no Todos'}">${ic(S.hideExcl ? 'eyeoff' : 'eye')}</button></span>` : '');
   // níveis
   const md = Math.max(1, B.maxDepth); let seg = '';
   for (let i = 1; i <= Math.min(md, 5); i++) seg += `<button data-l="${i}" class="${S.lvl === i ? 'on' : ''}">${i === 1 ? 'Nível 1' : i}</button>`;
   seg += `<button data-l="99" class="${S.lvl >= 99 || S.lvl > md ? 'on' : ''}">Tudo</button>`; $('#lvl').innerHTML = seg;
 }
 function render() {
-  const p = proj(); if (!p) return;
+  const p = proj(); if (!p) return; S.gStats = null;
   const B = S.built = S.eng.build(projRows(), p.bdi, p.gord, p.egroups);
   S.alerts = RLVerify.verify(proj(), B, S.eng, RLMatch.warnings); S.alertBy = new Map(); for (const a of S.alerts) { if (!S.alertBy.has(a.rid)) S.alertBy.set(a.rid, []); S.alertBy.get(a.rid).push(a); }
   renderHeader(B); drawHead();
@@ -279,7 +281,7 @@ function render() {
       const open = !S.closed.has(x.key) && (x.depth < S.lvl || showItems);
       const target = S.dMode === 'search' && !S.sTarget && S.sGroup === x.key;
       const gh = locHit('g:' + x.key), gc = gh && locCur('g:' + x.key);
-      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''} ${gh ? 'hit' : ''} ${gc ? 'cur' : ''}" data-g="${esc(x.key)}">${tdRow({ n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}`, d: `${gh ? locMk(esc(x.d)) : esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${x.pend ? `<span class="tag w" style="margin-left:6px">${ic('alert')}${x.pend}</span>` : ''}`, tot: brl(x.total), peso: pct(x.total, tot), mem: groupMemoCell(x.key) }, { tot: 'r sub-total' })}</tr>`);
+      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''} ${gh ? 'hit' : ''} ${gc ? 'cur' : ''}" data-g="${esc(x.key)}">${tdRow({ n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}`, d: `${gh ? locMk(esc(x.d)) : esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${gBadges(x)}`, tot: brl(x.total), peso: pct(x.total, tot), mem: groupMemoCell(x.key) }, { tot: 'r sub-total' })}</tr>`);
       if (!open) hideUnder = x.key;
       continue;
     }
@@ -461,7 +463,7 @@ $('#focoMenu').onclick = e => {
   if (a.dataset.fa === 'ok') { const v = cbs.filter(c => c.checked).map(c => c.value); S.foco = new Set(v.length === cbs.length ? [] : v); saveFoco(); $('#focoMenu').classList.remove('open'); if (S.foco.size && S.lvl < 2) { S.lvl = 99; } $('#tw').scrollTop = 0; render(); toast(S.foco.size ? `Foco em ${S.foco.size} etapa(s). Fica lembrado neste orçamento.` : 'Mostrando o orçamento completo.'); }
 };
 $('#focoClear').onclick = () => { S.foco.clear(); saveFoco(); render(); };
-$('#chips').onclick = e => { const c = e.target.closest('[data-f]'); if (!c) return; S.filt = c.dataset.f; if (S.filt !== 'all') { S.lvl = 99; S.closed.clear(); } render(); };
+$('#chips').onclick = e => { if (e.target.closest('[data-eye]')) { S.hideExcl = !S.hideExcl; try { localStorage.setItem('rl-hideexcl', S.hideExcl ? '1' : ''); } catch (_) {} render(); toast(S.hideExcl ? 'Desconsiderados ocultos na vista Todos (o ⊘ cinza nas etapas mostra quantos há).' : 'Desconsiderados visíveis de novo.'); return; } const c = e.target.closest('[data-f]'); if (!c) return; S.filt = c.dataset.f; if (S.filt !== 'all') { S.lvl = 99; S.closed.clear(); } render(); };
 $('#lvl').onclick = e => { const b = e.target.closest('[data-l]'); if (!b) return; S.lvl = +b.dataset.l; S.closed.clear(); if (S.pid) localStorage.setItem('rl-lvl-' + S.pid, S.lvl); render(); };
 $('#fullBtn').onclick = () => { document.body.classList.add('full'); setTimeout(applyW, 50); };
 $('#fullExit').onclick = () => { document.body.classList.remove('full'); setTimeout(applyW, 50); };
@@ -515,7 +517,7 @@ function renderDrawer() {
     let s = '';
     if (it.status === STATUS.REV) s += `<div class="alert">${ic('alert')}<div><b>Atenção:</b> ${esc(r.warn)}. Confira se a composição atual serve ou troque.</div></div><div style="display:flex;gap:6px;margin:8px 0 10px;flex-wrap:wrap"><button class="btn sm" data-keep>${ic('check')}Manter vínculo atual</button><button class="btn sm" data-search>${ic('search')}Trocar composição</button></div>`;
     const sg = getSugg(r).filter(x => S.eng.comps.has(x[0]));
-    const jb = it.status === STATUS.SEM ? joinBox(r, it) : '';
+    const jb = ''; /* 1.0.7: quadro “Juntar com um item desta etapa” retirado a pedido (juntar fica pela seleção de vários) */
     if (!sg.length) s += jb;
     if (sg.length) {
       const cS = sg.filter(x => S.eng.comps.get(x[0]).b === 'SINAPI').length;
@@ -626,7 +628,7 @@ async function offerFamily(r, comp) {
   const cand = projRows().filter(o => o.id !== r.id && !o.code && !o.excl && !o.del && famKey(o.odesc || o.d) === fk);
   if (!cand.length) return false;
   const par = it => (S.built.index.get(it) || {}).parent, myP = par(r.id);
-  const items = cand.map(o => { const d = dimsOf(o.odesc || o.d), c = d && byDim.get(d); return { o, c, w: c ? RLMatch.warnings(o.odesc || o.d, c.d) : [], same: par(o.id) === myP, g: groupLabel(par(o.id)) }; }).sort((a, b) => b.same - a.same);
+  const items = cand.map(o => { const d = dimsOf(o.odesc || o.d), c = d && byDim.get(d); return { o, c, w: c ? RLMatch.warnings(o.odesc || o.d, c.d, pathOf(o).join(' ')) : [], same: par(o.id) === myP, g: groupLabel(par(o.id)) }; }).sort((a, b) => b.same - a.same);
   const okN = items.filter(x => x.c).length;
   const html = `<div class="muted" style="margin-bottom:8px">Você vinculou <b>${esc((r.odesc || r.d).slice(0, 70))}</b> a <b>${esc(comp.c)}</b>. Há ${cand.length} item(ns) da mesma família com outras medidas. Proposta:</div>
   <div class="famlist">${items.map((x, i) => `<label class="famrow ${x.c ? '' : 'no'}"><input type="checkbox" data-fi="${i}" ${x.c && !x.w.length && x.same ? 'checked' : ''} ${x.c ? '' : 'disabled'}><div><div>${esc((x.o.odesc || x.o.d).slice(0, 90))} <span class="muted">· ${qfmt(x.o.qty)} ${esc(x.o.u)}${x.same ? '' : ` · <b>${esc(x.g)}</b> (outra etapa — confira)`}</span></div>${x.c ? `<div class="muted" style="font-size:12px">→ ${bankPill(x.c.b)} <b>${esc(x.c.c)}</b> ${esc(x.c.d.slice(0, 90))}${x.w.length ? ` <span class="tag w">${esc(x.w.join(' · '))}</span>` : ''}</div>` : `<div style="font-size:12px;color:#8A4F0E">Esta medida não existe nessa família — vincule pela busca.</div>`}</div></label>`).join('')}</div>`;
@@ -688,7 +690,7 @@ async function confClick(e) {
   const u = t.closest('[data-cuse]');
   if (u) {
     const comp = S.eng.comps.get(+u.dataset.cuse); if (!comp) return;
-    const w = RLMatch.warnings(r.odesc || r.d, comp.d);
+    const w = RLMatch.warnings(r.odesc || r.d, comp.d, pathOf(r).join(' '));
     const n = await link(r, comp, w, localStorage.getItem('rl-remember') !== '0'); S.cDone += 1 + n; S.cHist.push(r.id); S.cSearch = false; render();
     toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}`, 'Desfazer', async () => { await doUndo(); drawConf(); });
     await learnEquiv(w); const before = confQueue().length; await offerFamily(row(r.id), comp); S.cDone += Math.max(0, before - confQueue().length);

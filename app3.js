@@ -821,3 +821,58 @@ function joinDlg() {
   };
 }
 $('#bJoin').onclick = joinDlg;
+
+/* =====================================================================
+   1.0.7 — ocultar desconsiderados no “Todos” · prévia das pendências na etapa
+   ===================================================================== */
+try { S.hideExcl = localStorage.getItem('rl-hideexcl') === '1'; } catch (_) { S.hideExcl = false; }
+function gStats() {
+  if (S.gStats) return S.gStats; const m = new Map();
+  if (S.built) for (const x of S.built.flat) {
+    if (x.kind !== 'i') continue;
+    const st = x.status, ra = S.alertBy && S.alertBy.get(x.r.id), ver = ra && ra.some(a => a.k !== 'zero');
+    if (st === STATUS.OK && !ver) continue;
+    for (const k of ancestors(x.parent).concat([x.parent])) {
+      let o = m.get(k); if (!o) m.set(k, o = { sem: 0, rev: 0, custo: 0, excl: 0, ver: 0 });
+      if (st === STATUS.SEM) o.sem++; else if (st === STATUS.REV) o.rev++; else if (st === STATUS.CUSTO) o.custo++; else if (st === STATUS.EXCL) o.excl++;
+      if (ver && st !== STATUS.EXCL) o.ver++;
+    }
+  }
+  return (S.gStats = m);
+}
+function gBadges(x) {
+  const o = gStats().get(x.key) || {}; let h = '';
+  if (x.pend) h += `<span class="tag w gtag" data-gt="${esc(x.key)}" data-gk="p" style="margin-left:6px">${ic('alert')}${x.pend}</span>`;
+  if (o.excl) h += `<span class="tag gx gtag" data-gt="${esc(x.key)}" data-gk="x" style="margin-left:6px">⊘ ${o.excl}</span>`;
+  return h;
+}
+function gTipHtml(key, kind) {
+  const o = gStats().get(key) || {}, g = S.built.index.get(key), L0 = (t, n, f) => n ? `<div class="gl" data-gf="${f}">${t}: <b>${n}</b></div>` : '';
+  const ex = o.excl ? `<div class="gl" data-gf="excl">Desconsiderados: <b>${o.excl}</b>${S.hideExcl ? ' <span class="m">(ocultos)</span>' : ''}</div>` : '';
+  const body = kind === 'x' ? ex : (L0('Sem vínculo', o.sem, 'sem') + L0('Revisar vínculo', o.rev, 'rev') + L0('Custo incompleto', o.custo, 'custo') + (o.ver ? `<div class="gl" data-gf="ver">Verificação: <b>${o.ver}</b></div>` : '') + ex) || 'Sem pendências.';
+  return `<div class="h">${kind === 'x' ? '' : 'Pendências em '}${g ? esc(g.n + ' ' + g.d) : ''}</div>${body}<div class="m">Toque num tipo para filtrar o orçamento e ir até esta etapa.</div>`;
+}
+(() => {
+  const tip = document.createElement('div'); tip.id = 'gtip'; tip.className = 'gtip'; document.body.appendChild(tip); let cur = null, hideT;
+  const show = (el) => {
+    clearTimeout(hideT); cur = el; tip.dataset.key = el.dataset.gt; tip.innerHTML = gTipHtml(el.dataset.gt, el.dataset.gk); tip.classList.add('on');
+    const r = el.getBoundingClientRect(), w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = Math.max(6, Math.min(r.left, innerWidth - w - 6)) + 'px'; tip.style.top = (r.bottom + h + 12 > innerHeight ? r.top - h - 6 : r.bottom + 6) + 'px';
+  };
+  const hide = () => { tip.classList.remove('on'); cur = null; };
+  const fine = matchMedia('(hover:hover) and (pointer:fine)').matches;
+  $('#tb').addEventListener('mouseover', e => { if (!fine) return; const el = e.target.closest('[data-gt]'); if (el && el !== cur) show(el); });
+  $('#tb').addEventListener('mouseout', e => { if (!fine) return; const el = e.target.closest('[data-gt]'); if (el && !el.contains(e.relatedTarget)) hideT = setTimeout(() => { if (!tip.matches(':hover')) hide(); }, 250); });
+  tip.addEventListener('mouseleave', () => { if (fine) hideT = setTimeout(hide, 200); });
+  $('#tb').addEventListener('click', e => { const el = e.target.closest('[data-gt]'); if (!el) return; e.stopPropagation(); e.preventDefault(); if (cur === el && !fine) hide(); else show(el); }, true);
+  tip.addEventListener('click', e => {
+    const f = e.target.closest('[data-gf]'); if (!f) return; const key = tip.dataset.key, g = S.built.index.get(key); hide(); if (!g) return;
+    if (f.dataset.gf === 'ver') { go('verif'); return; }
+    S.filt = f.dataset.gf;
+    if (S.foco.size && !S.foco.has(topKey(key))) { S.foco.add(topKey(key)); saveFoco(); }
+    S.lvl = 99; S.closed.clear(); render();
+    const tr = [...$$('#tb tr[data-g]')].find(t => t.dataset.g === key); tr && tr.scrollIntoView({ block: 'start', behavior: 'smooth' });
+  });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('#gtip') && !e.target.closest('[data-gt]')) hide(); });
+  $('#tw').addEventListener('scroll', () => { if (!fine) hide(); }, { passive: true });
+})();

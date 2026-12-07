@@ -35,7 +35,7 @@
         if (c) {
           const orig = r.odesc || r.d;
           const byRule = (r.mem && r.mem.length) || /^(Regra|Conjunto)/.test(r.reason || '');
-          if (orig !== c.d && !byRule && !ack(r, 'div')) { const w = warnings(orig, c.d); if (w.length) out.push(Object.assign({ k: 'div', msg: w.join(' · '), comp: c.c }, base)); }
+          if (orig !== c.d && !byRule && !ack(r, 'div')) { const w = warnings(orig, c.d, (r.grp || []).join(' ')); if (w.length) out.push(Object.assign({ k: 'div', msg: w.join(' · '), comp: c.c }, base)); }
           if (E.unitkey(r.u) !== E.unitkey(c.u) && !ack(r, 'und')) out.push(Object.assign({ k: 'und', msg: `Item em ${r.u} × composição em ${c.u}`, comp: c.c }, base));
         }
         const key = it.parent + '\u0002' + r.code + '\u0002' + r.bank;

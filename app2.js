@@ -44,7 +44,7 @@ function getSugg(r) {
   if (S.sug3[r.id]) return S.sug3[r.id];
   if (!S.suggester) S.suggester = new RLMatch.Suggester(S.base.comps);
   const old = (S.sugg[r.id] || []).map(x => x[0]).filter(id => S.eng.comps.has(id));
-  return (S.sug3[r.id] = prioritize(S.suggester.suggest2(S.searcher, r.odesc || r.d, r.u, ctxOf(r), old)));
+  return (S.sug3[r.id] = prioritize(S.suggester.suggest2(S.searcher, RLMatch.ctxFix(r.odesc || r.d, pathOf(r).join(' ')), r.u, ctxOf(r), old)));
 }
 const usesTag = c => { const n = usage().get(c.c + KSEP + c.b) || 0; return n ? `<span class="tag ok" title="Quantas vezes você já usou">usada ${n}×</span>` : ''; };
 
@@ -131,7 +131,7 @@ function qiPlan(sheets, mode, chosen, disc, summ, skip) {
   for (const r of A.rows) if (!r.code) {
     if (r.excl) continue;
     const cid = memGet(disc, r.d, r.u), c = cid != null && S.eng.comps.get(cid);
-    if (c && !RLMatch.warnings(r.d, c.d).length && unitkey(r.u) === unitkey(c.u)) { r.code = c.c; r.bank = c.b; r.cd = c.d; r.cu = c.u; r.reason = 'Associação previamente aprovada'; }
+    if (c && !RLMatch.warnings(r.d, c.d, (r.grp || []).join(' ')).length && unitkey(r.u) === unitkey(c.u)) { r.code = c.c; r.bank = c.b; r.cd = c.d; r.cu = c.u; r.reason = 'Associação previamente aprovada'; }
   }
   const M = RR.merge(A.rows);
   const div = mode === 'pav' && summ && !chosen.includes(summ.name) ? RLImport.compareSummary(sheets, chosen, summ.name) : [];

@@ -557,3 +557,15 @@ table.params input.v{width:84px;text-align:right}table.params td.u input{width:5
 .iggrp .igi{display:flex;gap:8px;align-items:flex-start;padding:5px 10px 5px 34px;font-size:12.5px;border-top:1px solid #EEF2F4;cursor:pointer}
 .iggrp input{accent-color:var(--sel);width:16px;height:16px;margin:1px 0 0}
 @media (pointer:coarse){ .iggrp .igi{padding:9px 10px 9px 34px} }
+/* ===================== 1.0.7 ===================== */
+.dz{display:inline-flex;align-items:stretch;border-radius:16px}
+.dz .fchip{border-top-right-radius:0;border-bottom-right-radius:0;margin-right:0}
+.dz .eye{border:1px solid #C3CAD0;border-left:0;background:#fff;border-radius:0 16px 16px 0;padding:0 9px;cursor:pointer;display:inline-flex;align-items:center;color:var(--txt)}
+.dz .eye .i{width:15px;height:15px}.dz .eye.off{background:#EEF1F3;color:#7A8790}
+@media (pointer:coarse){ .dz .eye{padding:0 12px} }
+.tag.gx{background:#EEF1F3;color:#5C6870;border:1px solid #CBD3D8}
+.gtag{cursor:default}
+.gtip{display:none;position:fixed;z-index:75;background:#082D40;color:#fff;border-radius:10px;padding:9px 12px;min-width:230px;max-width:320px;font-size:12.5px;line-height:1.55;box-shadow:0 8px 20px rgba(0,0,0,.25)}
+.gtip.on{display:block}.gtip .h{font-weight:700;margin-bottom:3px}.gtip b{color:#FFE58A}.gtip .m{color:#B9CBD6;font-size:11.5px;margin-top:4px}
+.gtip .gl{cursor:pointer;border-radius:6px;padding:1px 6px;margin:0 -6px}.gtip .gl:hover{background:rgba(255,255,255,.12)}
+@media (pointer:coarse){ .gtip .gl{padding:6px;margin:0 -6px} }

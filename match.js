@@ -59,8 +59,11 @@
   let EQ = null; const MATN = { ferro_maleavel: 'maleavel' };
   const same = (a, b) => !!(EQ && EQ.same(MATN[a] || a, MATN[b] || b));
   function setEquiv(eq) { EQ = eq; }
-  function warnings(a, b) {
-    a = String(a || ''); b = String(b || '');
+  /* 1.0.7: no QiBuilder a rede pluvial usa “PVC esgoto”; se o item está numa rede/etapa pluvial, “esgoto” vale como pluvial */
+  const nz = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  function ctxFix(text, ctx) { text = String(text || ''); return ctx && nz(ctx).includes('pluvia') ? text.replace(/esgoto/gi, 'pluvial') : text; }
+  function warnings(a, b, ctx) {
+    a = ctxFix(a, ctx); b = String(b || '');
     const x = signature(a), y = signature(b), out = [];
     for (const [i, label] of [[0, 'Tipo'], [2, 'Ângulo'], [3, 'Material']]) if (x[i] && y[i] && x[i] !== y[i] && !(i !== 2 && same(x[i], y[i]))) out.push(`${label}: ${x[i]} × ${y[i]}`);
     if (x[1].size && y[1].size && !setEq(x[1], y[1])) out.push('Diâmetro: ' + sorted(x[1]).join(', ') + ' × ' + sorted(y[1]).join(', ') + ' mm');
@@ -142,6 +145,6 @@
       return out.slice(0, 12);
     }
   }
-  const api = { signature, attributes, warnings, Suggester, setEquiv };
+  const api = { signature, attributes, warnings, ctxFix, Suggester, setEquiv };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLMatch = api;
 })(typeof self !== 'undefined' ? self : globalThis);
