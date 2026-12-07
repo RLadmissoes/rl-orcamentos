@@ -46,7 +46,28 @@
           F('registro bruto gaveta 1', '94495'), F('registro bruto gaveta 2.1/2', '94499'), F('valvula esfera 3/4', '95249'),
           F('retencao horiz 2.1/2', '99624'), F('retencao vertical 1', '99629'), F('retencao vertical 2.1/2', '103009')],
         ctx: 'hidrante', mangueira: true
-      }]
+      }, CLI()]
+    };
+  }
+  /* 1.0.6 — Climatização (lista Fecomércio): dreno separado da hidráulica, split completo, cobre com isolamento */
+  function CLI() {
+    const F = (t, comp, obs) => ({ id: uid('f'), on: true, t, comp, obs: obs || '' });
+    return {
+      id: 'cli', nome: 'CLIMATIZAÇÃO', match: 'CLI; CLIMATIZAÇÃO; CLIMATIZACAO; AR CONDICIONADO; HVAC', on: true,
+      kits: [], grupos: [],
+      absorve: [
+        { id: uid('a'), on: true, t: 'condensadora split 12000', dentro: 'Split completo (COMP 1733)', par: 'evaporadora split 12000', modo: 'total' },
+        { id: uid('a'), on: true, t: 'condensadora split 18000', dentro: 'Split completo (COMP 1732)', par: 'evaporadora split 18000', modo: 'total' },
+        { id: uid('a'), on: true, t: 'tubo isolante esponjoso', dentro: 'Tubo de cobre com isolamento (mesmo diâmetro)', par: 'tubo cobre', modo: 'bloco' }],
+      fixos: [
+        F('pvc tubos 25', '89865'), F('pvc tubos 32', '104316'), F('pvc joelho 90 25', '89866'), F('pvc joelho 90 32', '104319'),
+        F('pvc te 90 25', '89869'), F('pvc te 90 32', '104324'), F('caixa passagem dreno', 'COMP 2018'),
+        F('gwc12atb', 'COMP 1733'), F('gwc18atd', 'COMP 1732'), F('rxq18tatl', 'COMP 1506'),
+        F('valvula esfera 3/8', 'COMP 1415'), F('valvula esfera 5/8', 'COMP 1416'),
+        F('tubo cobre 1/4', '97327'), F('tubo cobre 3/8', '97328'), F('tubo cobre 1/2', '97329'), F('tubo cobre 5/8', '97330'),
+        F('tubo cobre 3/4', 'COMP 67'), F('tubo cobre 7/8', 'COMP 68'), F('tubo cobre 1', 'COMP 1099'), F('tubo cobre 1.1/8', 'COMP 121'),
+        F('tubo cobre 1.1/4', 'COMP 120'), F('tubo cobre 1.5/8', 'COMP 123'),
+        F('cabo pp tetrapolar 2.5', 'COMP 2050'), F('cabo pp tetrapolar 4.0', 'COMP 2051')]
     };
   }
 
@@ -128,6 +149,27 @@
       const hit = fx.find(x => has(r.tok, x.w));
       if (hit && setComp(r, hit.f.comp, 'Regra: vínculo fixo')) { if (hit.f.obs) r.ress = hit.f.obs; }
     }
+    /* 4) itens que ficam dentro de outra composição (desconsiderados, com conferência) */
+    const meas = tok => [...tok].filter(w => /\d/.test(w)).sort().join(' ');
+    for (const A of (D.absorve || [])) {
+      if (A.on === false) continue;
+      const aw = words(A.t), pw = words(A.par); if (!aw.length) continue;
+      const hits = rows.filter(r => !r.code && !r.excl && has(r.tok, aw)); if (!hits.length) continue;
+      const why = 'Dentro de: ' + (A.dentro || A.par || 'outra composição');
+      if (A.modo === 'bloco') {
+        for (const r of hits) {
+          const m = meas(r.tok), par = pw.length && rows.find(o => o !== r && !o.excl && gk(o) === gk(r) && has(o.tok, pw) && meas(o.tok) === m);
+          if (!par) continue;
+          r.excl = true; r.reason = why;
+          if (Math.abs(par.qty - r.qty) > 0.005) (par.kitw = par.kitw || []).push(`${r.d}: ${r.qty} ${r.u} na lista × ${par.qty} ${par.u} deste item`);
+        }
+      } else {
+        const ref = pw.length ? rows.filter(o => !o.excl && has(o.tok, pw)) : [];
+        const tA = hits.reduce((a, r) => a + r.qty, 0), tP = ref.reduce((a, r) => a + r.qty, 0);
+        hits.forEach(r => { r.excl = true; r.reason = why; });
+        if (ref.length && Math.abs(tA - tP) > 0.005) (ref[0].kitw = ref[0].kitw || []).push(`Conferência: ${tA} × “${A.t}” na lista para ${tP} × “${A.par}”`);
+      }
+    }
     return { rows, missing: [...missing] };
   }
 
@@ -150,6 +192,6 @@
     return out;
   }
 
-  const api = { DEFAULT, apply, merge, discOf, blocked, isLong, tokens, words, has, list, nrm, uid };
+  const api = { DEFAULT, CLI, apply, merge, discOf, blocked, isLong, tokens, words, has, list, nrm, uid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLRules = api;
 })(typeof self !== 'undefined' ? self : globalThis);

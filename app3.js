@@ -732,3 +732,92 @@ function locStep(d) { const L0 = S.loc; if (!L0 || !L0.hits.length) return; L0.c
   $('#locR').onclick = e => { const it = e.target.closest('[data-li]'); if (!it) return; S.loc.cur = +it.dataset.li; locGo(); if (innerWidth < 1000) { S.loc.list = false; locList(); } };
   document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'f' && S.page === 'orc') { e.preventDefault(); if ($('#fbar').classList.contains('on')) { $('#locQ').focus(); $('#locQ').select(); } else locOpen(); } }, true);
 })();
+
+/* =====================================================================
+   1.0.6 — memória de vínculos por disciplina · itens iguais · juntar itens
+   ===================================================================== */
+const DISC_KW = [['clima', 'CLI'], ['ar condicionado', 'CLI'], ['incend', 'INC'], ['ppci', 'INC'], ['hidra', 'HID'], ['agua fria', 'HID'], ['sanit', 'SAN'], ['esgoto', 'SAN'], ['pluv', 'PLU'], ['eletri', 'ELE'], ['gas', 'GAS'], ['irriga', 'IRR']];
+function discCanon(name) {
+  const n = nrm(name || ''); const D = RR.discOf(S.rules, name || '');
+  if (D) return String(D.id === 'inc' ? 'INC' : D.id === 'cli' ? 'CLI' : D.nome).toUpperCase();
+  const k = DISC_KW.find(([w]) => n.includes(w)); return k ? k[1] : n.toUpperCase().trim();
+}
+const memDiscOf = r => discCanon((pathOf(r) || [])[0] || r.disc || '');
+const memKey = (dk, key) => '@' + dk + '@' + key;
+function memGet(discName, d, u) { const k = mapKey(d, u), dk = memKey(discCanon(discName), k); return S.mappings[dk] != null ? S.mappings[dk] : S.mappings[k]; }
+function memLabel(k) { const m = /^@([^@]*)@(.*)$/.exec(k); const t = (m ? m[2] : k).split('|')[0] || k; return m ? `<span class="tag lk">só ${esc(m[1])}</span> ${esc(t)}` : `<span class="tag g">todas</span> ${esc(t)}`; }
+
+/* janela dos itens iguais: separados por disciplina; a mesma vem marcada, as outras não */
+function iguaisDlg(r, comp, cands) {
+  return new Promise(res => {
+    const myTop = (pathOf(r) || [])[0] || '', myDk = memDiscOf(r), by = new Map();
+    for (const o of cands) { const t = (pathOf(o) || [])[0] || ''; if (!by.has(t)) by.set(t, []); by.get(t).push(o); }
+    const tops = [...by.keys()].sort((a, b) => (b === myTop) - (a === myTop));
+    const nOf = o => (S.built.index.get(o.id) || {}).n || '';
+    const m = mx(`Vincular a ${comp.c} — itens iguais`, `<div class="muted" style="margin-bottom:6px">“${esc((r.odesc || r.d).slice(0, 90))}” (${esc(r.u)}) aparece sem vínculo em mais <b>${cands.length}</b> lugar(es):</div>
+      ${tops.map((t, gi) => { const same = discCanon(t) === myDk; const g = S.built.index.get(t); return `<div class="iggrp ${same ? '' : 'other'}"><label class="igh"><input type="checkbox" data-igg="${gi}" ${same ? 'checked' : ''}> ${esc(g ? g.n + ' · ' + g.d : t)} <span class="tag ${same ? 'ok' : 'w'}">${same ? 'mesma disciplina' : 'outra disciplina'}</span><span class="n">${by.get(t).length} item(ns)</span></label>
+        ${by.get(t).map(o => `<label class="igi"><input type="checkbox" data-igi="${o.id}" data-g="${gi}" ${same ? 'checked' : ''}><span>${nOf(o)} · ${esc((pathOf(o) || []).slice(1).join(' › '))} · ${qfmt(o.qty)} ${esc(o.u)}</span></label>`).join('')}</div>`; }).join('')}
+      <div style="font-weight:600;margin-top:12px">Lembrar para as próximas listas</div>
+      <div class="ropts" style="margin-top:2px"><label><input type="radio" name="igm" value="disc" checked><span>Só em <b>${esc(myDk)}</b></span></label><label><input type="radio" name="igm" value="all"><span>Em todas as disciplinas</span></label><label><input type="radio" name="igm" value="none"><span>Não lembrar</span></label></div>
+      <div class="row-actions" style="margin-top:12px"><div class="grow"></div><button class="btn" id="igOne">Só este item</button><button class="btn pri" id="igOk"></button></div>`, true);
+    let done = false; const fin = v => { if (done) return; done = true; mxClose(); res(v); };
+    const cnt = () => { const n = $$in('[data-igi]:checked', m).length; m.querySelector('#igOk').textContent = n ? `Vincular este + ${n} marcado(s)` : 'Vincular só este'; };
+    const memv = () => (m.querySelector('input[name="igm"]:checked') || {}).value || 'disc';
+    m.addEventListener('change', e => { const g = e.target.dataset.igg; if (g != null) $$in(`[data-igi][data-g="${g}"]`, m).forEach(c => c.checked = e.target.checked); cnt(); });
+    m.querySelector('#igOne').onclick = () => fin({ ids: [], mem: memv() });
+    m.querySelector('#igOk').onclick = () => { const ids = $$in('[data-igi]:checked', m).map(c => +c.dataset.igi); const tps = [...new Set(ids.map(id => (pathOf(row(id)) || [])[0]))]; fin({ ids, mem: memv(), tops: tps.join(', ') }); };
+    const obs = new MutationObserver(() => { if (!document.body.contains(m)) { obs.disconnect(); fin({ ids: [], mem: memv() }); } }); obs.observe(document.body, { childList: true });
+    cnt();
+  });
+}
+
+/* juntar: no painel do item sem vínculo, composições já usadas na mesma etapa */
+function joinBox(r, it) {
+  /* compara a descrição do item da lista (sem a categoria e sem as medidas): “Iluminação de emergência” × “Iluminação de emergência” */
+  const core = t => { const p = String(t || '').split(' — '); return RR.tokens(p.length >= 3 ? p[1] : p.length === 2 ? p[1] : p[0]).filter(w => !/\d/.test(w) && w.length > 2); };
+  const tk = new Set(core(r.odesc || r.d)), seen = new Set();
+  const c = S.built.flat.filter(x => x.kind === 'i' && x.parent === it.parent && x.r.id !== r.id && x.r.code && !x.r.excl)
+    .filter(x => { const k = x.r.code + KSEP + x.r.bank; if (seen.has(k)) return false; seen.add(k); return true; })
+    .map(x => { const w = new Set(core(x.r.odesc || x.r.d)); const sh = [...tk].filter(t => w.has(t)).length; return [x, tk.size ? sh / Math.max(tk.size, w.size || 1) : 0]; })
+    .filter(([, sc]) => sc >= 0.5).sort((a, b) => b[1] - a[1]).slice(0, 3);
+  if (!c.length) return '';
+  return `<div class="joinbox"><div style="font-weight:600;margin-bottom:4px">Juntar com um item desta etapa</div>${c.map(([x]) => { const o = x.r, uw = unitkey(o.u) !== unitkey(r.u); return `<div class="sug" style="margin:0 0 6px"><div class="top1">${bankPill(o.bank)}<b>${esc(o.code)}</b><span class="muted" style="font-size:12px;white-space:nowrap">item ${x.n} · ${qfmt(o.qty)} ${esc(o.u)}</span></div><div class="d">${esc(o.d)}</div>${uw ? `<div class="alert">${ic('alert')}Unidade: ${esc(r.u)} × ${esc(o.u)}</div>` : ''}<div class="meta"><button class="btn sm ${uw ? '' : 'pri'}" data-join="${o.id}">${ic('link')}Juntar → ${qfmt(r2((+o.qty || 0) + (+r.qty || 0)))} ${esc(o.u)}</button></div></div>`; }).join('')}</div>`;
+}
+async function joinWith(r, o) {
+  if (!o || !o.code) return; const comp = S.eng.comp(o.code, o.bank); if (!comp) return toast('Composição não encontrada na base.');
+  await doJoin([r.id], comp);
+}
+async function doJoin(ids, comp) {
+  const rs = ids.map(row).filter(x => x && !x.del); if (!rs.length) return;
+  const units = new Set(rs.map(x => unitkey(x.u)).concat([unitkey(comp.u)]));
+  if (units.size > 1 && !(await confirmBox('Unidades diferentes', `Os itens estão em <b>${[...new Set(rs.map(x => x.u))].map(esc).join(', ')}</b> e a composição em <b>${esc(comp.u)}</b>. Somar as quantidades assim mesmo?`, 'Somar mesmo assim'))) return;
+  const olds = [], rows = [], logs = [];
+  for (const x of rs) { if (x.code === comp.c && x.bank === comp.b) continue; olds.push(snap(x)); const n = linkRow(x, comp, []); n.reason = 'Juntado na composição'; n.warn = ''; if (x.excl) n.excl = false; rows.push(n); logs.push(L(x, 'VÍNCULO', `${comp.c} — juntado`)); }
+  if (rows.length) { pushUndo('juntar itens', olds); await commit(rows, logs); }
+  const before = projRows().filter(x => !x.del).length;
+  await autoMerge(rs.map(x => x.id));
+  const lines = new Set(rs.map(x => row(x.id)).filter(x => x).map(x => { const k = keyOfPath(pathOf(x)); return k; }));
+  S.multi.clear(); S.selMode = false; render();
+  const kept = rs.map(x => row(x.id)).find(x => x && !x.del); if (kept) S.sel = projRows().find(x => !x.del && x.code === comp.c && x.bank === comp.b && keyOfPath(pathOf(x)) === keyOfPath(pathOf(kept)))?.id ?? null; render();
+  toast(`${rs.length} item(ns) juntado(s) em ${comp.c}${lines.size > 1 ? ` · ${lines.size} etapas, uma linha somada em cada` : ' · uma linha somada'}.`, 'Desfazer', async () => { await doUndo(); if (S.undo.length && /juntar/.test(S.undo[S.undo.length - 1].label)) await doUndo(); });
+}
+function joinDlg() {
+  const ids = [...S.multi].filter(id => row(id)); if (ids.length < 2) return toast('Marque 2 ou mais itens.');
+  const rs = ids.map(row), seen = new Map();
+  rs.forEach(x => { if (x.code) { const k = x.code + KSEP + x.bank; if (!seen.has(k)) seen.set(k, x); } });
+  const opts = [...seen.values()].map(x => S.eng.comp(x.code, x.bank)).filter(Boolean);
+  const tops = new Set(rs.map(x => keyOfPath(pathOf(x)))), units = [...new Set(rs.map(x => x.u))];
+  const sum = rs.reduce((a, x) => a + (+x.qty || 0), 0);
+  const m = mx(`Juntar ${ids.length} itens numa composição`, `<div style="font-weight:600;margin-bottom:4px">Composição</div>
+    <div class="ropts">${opts.map((c, i) => `<label><input type="radio" name="jc" value="${c.id}" ${i === 0 ? 'checked' : ''}><span><b>${esc(c.c)}</b> ${esc(c.b)} · ${esc(c.u)} — ${esc(c.d.slice(0, 80))}</span></label>`).join('')}<label><input type="radio" name="jc" value="search" ${opts.length ? '' : 'checked'}><span>Buscar outra composição…</span></label></div>
+    <div class="llist" style="margin-top:8px;max-height:220px">${rs.map(x => `<div>${(S.built.index.get(x.id) || {}).n || ''} · ${esc((x.odesc || x.d).slice(0, 70))} · <b>${qfmt(x.qty)} ${esc(x.u)}</b></div>`).join('')}</div>
+    <div style="margin-top:6px"><b>${tops.size > 1 ? `Os itens estão em ${tops.size} etapas: cada etapa fica com uma linha somada.` : `Fica uma linha só: ${qfmt(r2(sum))} ${esc(units.join('/'))}.`}</b></div>
+    ${units.length > 1 ? `<div class="alert" style="margin-top:6px">${ic('alert')}Unidades diferentes: ${units.map(esc).join(', ')} — o app pede confirmação antes de somar.</div>` : ''}
+    <div class="row-actions" style="margin-top:14px"><div class="grow"></div><button class="btn" data-mx="close">Cancelar</button><button class="btn pri" id="jOk">Juntar</button></div>`, true);
+  m.querySelector('#jOk').onclick = async () => {
+    const v = (m.querySelector('input[name="jc"]:checked') || {}).value; mxClose();
+    if (v === 'search') { S.sJoin = ids; openSearch(); return; }
+    const comp = S.eng.comps.get(+v); if (comp) await doJoin(ids, comp);
+  };
+}
+$('#bJoin').onclick = joinDlg;

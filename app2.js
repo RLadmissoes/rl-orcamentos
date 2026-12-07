@@ -9,7 +9,13 @@ const underKey = (r, key) => { const k = keyOfPath(pathOf(r)); return k === key 
 function setPath(nr, path) { nr.grp = path.slice(); nr.disc = path[0]; nr.sub = path[path.length - 1]; }
 
 /* ================= regras ================= */
-async function initRules() { let r = null; try { r = await S.store.meta('rules'); } catch (_) {} S.rules = r && r.v ? r : RR.DEFAULT(); S.usage = null; S.codeIdx = null; }
+async function initRules() {
+  let r = null; try { r = await S.store.meta('rules'); } catch (_) {}
+  S.rules = r && r.v ? r : RR.DEFAULT(); S.usage = null; S.codeIdx = null;
+  /* 1.0.6: regras novas da Climatização entram uma vez nas regras já salvas */
+  S.rules.seeded = S.rules.seeded || [];
+  if (!S.rules.seeded.includes('cli')) { if (!S.rules.disc.some(d => d.id === 'cli')) S.rules.disc.push(RR.CLI()); S.rules.seeded.push('cli'); if (r && r.v) { try { await S.store.setMeta('rules', S.rules); } catch (_) {} } }
+}
 async function saveRules() { await S.store.setMeta('rules', S.rules); S.sug3 = {}; }
 function usage() {
   if (S.usage) return S.usage; const m = new Map();
@@ -68,22 +74,24 @@ async function impLista() {
     const mode = ($('input[name="qm"]:checked') || {}).value || 'tudo';
     const chosen = mode === 'pav' ? $$('#qSheets input').filter(c => c.checked).map(c => c.value) : [$('#qTudo').value];
     const d = $('#qDisc').value.trim() || 'MANUAL';
-    return qiPlan(sheets, mode, chosen, d, summ);
+    const sk = $$('#qBlk [data-blk]'); const skip = sk.length ? new Set(sk.filter(c => c.checked).map(c => c.dataset.blk)) : null;
+    return qiPlan(sheets, mode, chosen, d, summ, skip);
   };
   const prev = () => {
     $('#qNewRow').style.display = $('#qDest').value === 'new' ? '' : 'none';
     const mode = ($('input[name="qm"]:checked') || {}).value; $('#qTudoBox').style.opacity = mode === 'tudo' ? 1 : .45; if ($('#qSheets')) $('#qSheets').style.opacity = mode === 'pav' ? 1 : .45;
     try {
       const P = plan(); if (!P.chosen.length) { $('#qPrev').innerHTML = '<div class="alert">Marque ao menos uma aba.</div>'; return; }
-      const pend = P.M.filter(r => !r.code).length, abs = P.M.reduce((a, r) => a + (r.mem ? r.mem.filter(m => m.abs).length : 0), 0);
+      const pend = P.M.filter(r => !r.code && !r.excl).length, abs = P.M.reduce((a, r) => a + (r.mem ? r.mem.filter(m => m.abs).length : 0), 0) + P.M.filter(r => r.excl).length;
       $('#qPrev').innerHTML = `${P.D ? `<div class="note" style="margin:0 0 8px">${ic('check')} Regras de <b>${esc(P.D.nome)}</b> ativas: conjuntos, grupos e vínculos fixos.</div>` : ''}
+       ${P.blocks.length ? `<div class="alert" id="qBlk">${ic('alert')}<div>${P.blocks.map(b => `<label style="display:flex;gap:8px;align-items:flex-start;margin:4px 0"><input type="checkbox" data-blk="${esc(b.sheet + '\u0001' + b.pav)}" ${P.skip.has(b.sheet + '\u0001' + b.pav) ? 'checked' : ''}><span>A aba <b>${esc(b.sheet)}</b> traz também um bloco <b>${esc(b.pav)}</b> (${b.n} linhas)${b.dup ? `, que já tem aba própria (<b>${esc(b.dup)}</b>). <b>Ignorar esse bloco</b> para não contar em dobro.` : '. <b>Ignorar esse bloco</b>.'}</span></label>`).join('')}</div></div>` : ''}
        ${P.locais.length ? `<table class="map"><tr><td colspan="2" style="font-weight:600">Sub-redes encontradas</td></tr>${P.locais.map(l => `<tr><td>${esc(l.n)} <span class="muted">(${l.redes.length} rede${l.redes.length > 1 ? 's' : ''})</span></td><td>${l.t === 'item' ? `Item próprio: <b>${esc(l.n)}</b>` : `Subgrupo do pavimento`}</td></tr>`).join('')}</table>` : ''}
        <div class="kv4"><div><small>Linhas da lista</small><b>${P.nList}</b></div><div><small>Linhas no orçamento</small><b>${P.M.length}</b></div><div><small>Absorvidas em conjuntos</small><b>${abs}</b></div><div class="${pend ? 'w' : 'g'}"><small>Pendências</small><b>${pend}</b></div></div>
        ${P.missing.length ? `<div class="alert">${ic('alert')}<div>Composições das regras que <b>não existem na base</b>: ${P.missing.map(esc).join(', ')}. Esses itens ficam pendentes — atualize a base própria.</div></div>` : ''}
        ${P.div.length ? `<div class="alert">${ic('alert')}<div>A soma dos pavimentos difere da aba <b>${esc(summ.name)}</b> em ${P.div.length} item(ns) — orçado pelos pavimentos; fica na Verificação para você confirmar.</div></div>` : ''}`;
     } catch (err) { logErr(err, 'prévia lista'); $('#qPrev').innerHTML = `<div class="alert">${esc(err.message)}</div>`; }
   };
-  ['#qDisc', '#qDest', '#qTudo'].forEach(s => $(s).addEventListener('change', prev)); $$('input[name="qm"]').forEach(x => x.onchange = prev); $$('#qSheets input').forEach(x => x.onchange = prev);
+  ['#qDisc', '#qDest', '#qTudo'].forEach(s => $(s).addEventListener('change', prev)); $('#qPrev').addEventListener('change', e => { if (e.target.dataset.blk != null) prev(); }); $$('input[name="qm"]').forEach(x => x.onchange = prev); $$('#qSheets input').forEach(x => x.onchange = prev);
   prev();
   IA.listaGo = async () => {
     const P = plan(); if (!P.chosen.length) return toast('Marque ao menos uma aba.');
@@ -100,31 +108,34 @@ async function impLista() {
         const path = m.grp; for (let k = 1; k <= path.length; k++) { const key = path.slice(0, k).join(KSEP); if (p.gord[key] == null) p.gord[key] = ++g; }
         const kit = String(m.reason || '').startsWith('Conjunto');
         const r = { id: ids[i], pid, grp: path, disc: path[0], sub: path[path.length - 1], code: m.code || '', bank: m.bank || '', d: m.code ? (m.cd || m.d) : m.d, u: kit ? (m.cu || m.u) : m.u, qty: m.qty, oqty: m.qty,
-          odesc: m.mem ? m.mem[0].d : m.d, src: f.name, excl: false, reason: m.reason || '', warn: '', up: 0, ord: ++maxOrd, obs: '', ed: false, del: false };
+          odesc: m.mem ? m.mem[0].d : m.d, src: f.name, excl: !!m.excl, reason: m.reason || '', warn: '', up: 0, ord: ++maxOrd, obs: '', ed: false, del: false };
         if (m.mem) r.mem = m.mem; if (m.kitw && m.kitw.length) r.kitw = m.kitw; if (m.ress) r.ress = m.ress;
         if (r.code) { if (/^Associa/.test(r.reason)) byMem++; else byRule++; }
-        else { const sg = S.suggester.suggest(m.d, m.u); if (sg.length) sugg.push([r.id, sg]); }
+        else if (!r.excl) { const sg = S.suggester.suggest(m.d, m.u); if (sg.length) sugg.push([r.id, sg]); }
         rows.push(r);
       });
       if (P.div.length) p.listDiv = (p.listDiv || []).concat(P.div);
       await commit(rows, [{ pid, action: 'IMPORTAÇÃO', details: `Lista ${f.name} (${P.mode === 'pav' ? 'por pavimento: ' + P.chosen.join(', ') : 'tudo: aba ' + P.chosen[0]}): ${P.nList} linhas → ${rows.length} itens · ${byRule} por regra · ${byMem} pela memória` }], { projects: [p], sugg });
       S.usage = null; busy(false); impClose(); go('orc', pid); S.lvl = 99; render();
-      const pend = rows.filter(r => !r.code).length;
+      const pend = rows.filter(r => !r.code && !r.excl).length;
       toast(`${rows.length} itens no orçamento · ${byRule} por regra · ${byMem} pela memória · ${pend} pendente(s).`, null, null, 12000);
     } catch (err) { busy(false); logErr(err, 'importar lista'); toast('Erro: ' + err.message); }
   };
 }
-function qiPlan(sheets, mode, chosen, disc, summ) {
-  const B = RLImport.buildQi2(sheets, mode, chosen, disc);
+function qiPlan(sheets, mode, chosen, disc, summ, skip) {
+  const blocks = mode === 'pav' && chosen.length > 1 ? RLImport.extraBlocks(sheets, chosen) : [];
+  if (!skip) skip = new Set(blocks.filter(b => b.dup).map(b => b.sheet + '\u0001' + b.pav));
+  const B = RLImport.buildQi2(sheets, mode, chosen, disc, skip);
   const D = RR.discOf(S.rules, disc);
   const A = RR.apply(B.items, D, resolveCode);
   for (const r of A.rows) if (!r.code) {
-    const cid = S.mappings[mapKey(r.d, r.u)], c = cid != null && S.eng.comps.get(cid);
+    if (r.excl) continue;
+    const cid = memGet(disc, r.d, r.u), c = cid != null && S.eng.comps.get(cid);
     if (c && !RLMatch.warnings(r.d, c.d).length && unitkey(r.u) === unitkey(c.u)) { r.code = c.c; r.bank = c.b; r.cd = c.d; r.cu = c.u; r.reason = 'Associação previamente aprovada'; }
   }
   const M = RR.merge(A.rows);
   const div = mode === 'pav' && summ && !chosen.includes(summ.name) ? RLImport.compareSummary(sheets, chosen, summ.name) : [];
-  return { B, M, D, missing: A.missing, div, mode, chosen, locais: B.locais, nList: B.items.length };
+  return { B, M, D, missing: A.missing, div, mode, chosen, locais: B.locais, nList: B.items.length, blocks, skip };
 }
 
 /* ================= linhas agrupadas ================= */
@@ -483,7 +494,7 @@ function renderMaps() {
   const el = $('#mapList'); if (!el) return;
   const q = nrm(($('#mapQ') || {}).value || ''), all = Object.entries(S.mappings).map(([k, cid]) => ({ k, c: S.eng.comps.get(cid) })).filter(x => !q || nrm(x.k + ' ' + (x.c ? x.c.c + ' ' + x.c.d : '')).includes(q));
   S.mapSel = S.mapSel || new Set();
-  el.innerHTML = all.length ? all.slice(0, 200).map(x => `<div class="lrow"><input type="checkbox" data-ms="${esc(x.k)}" ${S.mapSel.has(x.k) ? 'checked' : ''}><div class="grow"><div>${esc(x.k.split('|')[0] || x.k)}</div><div class="muted" style="font-size:12px">${x.c ? `${esc(x.c.c)} — ${esc(x.c.d.slice(0, 90))}` : '<span class="tag w">composição não existe mais</span>'}</div></div><button class="iconbtn" data-mdel="${esc(x.k)}" title="Excluir">${ic('trash')}</button></div>`).join('') + (all.length > 200 ? `<div class="muted">… ${all.length - 200} a mais — use a busca.</div>` : '') : '<div class="muted">Nenhum vínculo aprendido.</div>';
+  el.innerHTML = all.length ? all.slice(0, 200).map(x => `<div class="lrow"><input type="checkbox" data-ms="${esc(x.k)}" ${S.mapSel.has(x.k) ? 'checked' : ''}><div class="grow"><div>${memLabel(x.k)}</div><div class="muted" style="font-size:12px">${x.c ? `${esc(x.c.c)} — ${esc(x.c.d.slice(0, 90))}` : '<span class="tag w">composição não existe mais</span>'}</div></div><button class="iconbtn" data-mdel="${esc(x.k)}" title="Excluir">${ic('trash')}</button></div>`).join('') + (all.length > 200 ? `<div class="muted">… ${all.length - 200} a mais — use a busca.</div>` : '') : '<div class="muted">Nenhum vínculo aprendido.</div>';
   $('#mapN').textContent = Object.keys(S.mappings).length.toLocaleString('pt-BR');
 }
 async function delMaps(keys) {
@@ -532,6 +543,8 @@ function drawRules() {
     ${D.kits.map((k, i) => `<tr><td>${inp(`kits.${i}.nome`, k.nome)}</td><td>${inp(`kits.${i}.comp`, k.comp, 'COMP …')}</td><td>${inp(`kits.${i}.gatilho`, k.gatilho)}</td><td>${inp(`kits.${i}.pecasTxt`, (k.pecas || []).map(p => p.t + (p.por ? '/' + p.por : '')).join('; '))}</td>${acts('kits', i)}</tr>`).join('')}</table><button class="btn sm" data-radd="kits">${ic('plus')}Novo conjunto</button></div>
    <div class="card"><h3>Grupos <span class="muted">(palavras → composição; junta numa linha)</span></h3><table class="rt"><tr><th>Nome</th><th>Composição</th><th>Todas as palavras</th><th>Alguma destas</th><th>Levar para a rede</th><th></th></tr>
     ${D.grupos.map((g, i) => `<tr><td>${inp(`grupos.${i}.nome`, g.nome)}</td><td>${inp(`grupos.${i}.comp`, g.comp)}</td><td>${inp(`grupos.${i}.todas`, g.todas)}</td><td>${inp(`grupos.${i}.alguma`, g.alguma)}</td><td>${inp(`grupos.${i}.mover`, g.mover, 'opcional')}</td>${acts('grupos', i)}</tr>`).join('')}</table><button class="btn sm" data-radd="grupos">${ic('plus')}Novo grupo</button></div>
+   <div class="card"><h3>Dentro de outra composição <span class="muted">(entram desconsiderados, sem somar; o app confere as quantidades)</span></h3><table class="rt"><tr><th>Itens (palavras)</th><th>Ficam dentro de</th><th>Conferir com (palavras)</th><th>Como conferir</th><th></th></tr>
+    ${(D.absorve = D.absorve || []).map((a, i) => `<tr><td>${inp(`absorve.${i}.t`, a.t)}</td><td>${inp(`absorve.${i}.dentro`, a.dentro, 'ex.: Split completo (COMP 1733)')}</td><td>${inp(`absorve.${i}.par`, a.par)}</td><td><select data-rp="absorve.${i}.modo"><option value="total" ${a.modo !== 'bloco' ? 'selected' : ''}>Soma da lista toda</option><option value="bloco" ${a.modo === 'bloco' ? 'selected' : ''}>Mesma medida, mesma rede</option></select></td>${acts('absorve', i)}</tr>`).join('')}</table><button class="btn sm" data-radd="absorve">${ic('plus')}Novo</button></div>
    <div class="card"><h3>Vínculos fixos <span class="muted">(${D.fixos.length})</span> <input id="rfQ" placeholder="Procurar" style="font:inherit;font-weight:400;padding:4px 8px;border:1px solid #C3CAD0;border-radius:6px;margin-left:8px" value="${esc(S.rfQ || '')}"></h3><table class="rt"><tr><th>Palavras do item</th><th>Composição</th><th>Ressalva (opcional)</th><th></th></tr>
     ${D.fixos.map((f, i) => ({ f, i })).filter(x => !S.rfQ || nrm(x.f.t + ' ' + x.f.comp).includes(nrm(S.rfQ))).map(({ f, i }) => `<tr><td>${inp(`fixos.${i}.t`, f.t)}</td><td>${inp(`fixos.${i}.comp`, f.comp)}</td><td>${inp(`fixos.${i}.obs`, f.obs)}</td>${acts('fixos', i)}</tr>`).join('')}</table><button class="btn sm" data-radd="fixos">${ic('plus')}Novo vínculo fixo</button></div>` : '<div class="card muted">Nenhuma disciplina. Crie uma.</div>'}
    <div class="card"><h3>Bancos e prefixos <span class="muted">(todas as disciplinas)</span></h3>
@@ -553,12 +566,12 @@ function rulesChange(e) {
 }
 async function rulesClick(e) {
   const t = e.target, D = curDisc();
-  const add = t.closest('[data-radd]'); if (add) { const k = add.dataset.radd; D[k].push(k === 'kits' ? { id: RR.uid('k'), on: true, nome: 'Novo conjunto', comp: '', gatilho: '', pecas: [] } : k === 'grupos' ? { id: RR.uid('g'), on: true, nome: 'Novo grupo', comp: '', todas: '', alguma: '', mover: '' } : { id: RR.uid('f'), on: true, t: '', comp: '', obs: '' }); if (k === 'fixos') S.rfQ = ''; S.rDirty = true; drawRules(); const ins = $$(`#rulesUI [data-rp^="${k}.${D[k].length - 1}."]`); ins[0] && ins[0].focus(); return; }
+  const add = t.closest('[data-radd]'); if (add) { const k = add.dataset.radd; D[k].push(k === 'kits' ? { id: RR.uid('k'), on: true, nome: 'Novo conjunto', comp: '', gatilho: '', pecas: [] } : k === 'grupos' ? { id: RR.uid('g'), on: true, nome: 'Novo grupo', comp: '', todas: '', alguma: '', mover: '' } : k === 'absorve' ? { id: RR.uid('a'), on: true, t: '', dentro: '', par: '', modo: 'total' } : { id: RR.uid('f'), on: true, t: '', comp: '', obs: '' }); if (k === 'fixos') S.rfQ = ''; S.rDirty = true; drawRules(); const ins = $$(`#rulesUI [data-rp^="${k}.${D[k].length - 1}."]`); ins[0] && ins[0].focus(); return; }
   const cp = t.closest('[data-rcopy]'); if (cp) { const [k, i] = cp.dataset.rcopy.split('|'); const c = JSON.parse(JSON.stringify(D[k][+i])); c.id = RR.uid(k[0]); if (c.nome) c.nome += ' (cópia)'; D[k].splice(+i + 1, 0, c); S.rDirty = true; drawRules(); return; }
   const dl = t.closest('[data-rdel]'); if (dl) { const [k, i] = dl.dataset.rdel.split('|'); const old = D[k][+i]; D[k].splice(+i, 1); S.rDirty = true; drawRules(); toast('Regra excluída.', 'Desfazer', () => { D[k].splice(+i, 0, old); drawRules(); }); return; }
   const r = t.closest('[data-r]'); if (!r) return; const a = r.dataset.r;
   if (a === 'close') { await saveRules(); S.rDirty = false; $('#rulesUI').classList.remove('on'); toast('Regras salvas.'); }
-  if (a === 'newDisc') { const n = await askText('Nova disciplina', 'Nome (ex.: HIDRÁULICA)', '', 'Criar'); if (!n) return; const d = { id: RR.uid('d'), nome: n.toUpperCase(), match: n.toUpperCase(), on: true, kits: [], grupos: [], fixos: [] }; S.rules.disc.push(d); S.rDisc = d.id; drawRules(); }
+  if (a === 'newDisc') { const n = await askText('Nova disciplina', 'Nome (ex.: HIDRÁULICA)', '', 'Criar'); if (!n) return; const d = { id: RR.uid('d'), nome: n.toUpperCase(), match: n.toUpperCase(), on: true, kits: [], grupos: [], absorve: [], fixos: [] }; S.rules.disc.push(d); S.rDisc = d.id; drawRules(); }
   if (a === 'copyDisc') { const c = JSON.parse(JSON.stringify(D)); c.id = RR.uid('d'); c.nome += ' (cópia)'; S.rules.disc.push(c); S.rDisc = c.id; drawRules(); }
   if (a === 'delDisc') { if (!(await confirmBox('Excluir disciplina', `Excluir as regras de <b>${esc(D.nome)}</b>?`, 'Excluir'))) return; const i = S.rules.disc.indexOf(D), old = D; S.rules.disc.splice(i, 1); S.rDisc = (S.rules.disc[0] || {}).id; drawRules(); toast('Disciplina excluída.', 'Desfazer', () => { S.rules.disc.splice(i, 0, old); S.rDisc = old.id; drawRules(); }); }
   if (a === 'reset') { if (!(await confirmBox('Voltar ao padrão', 'Trocar todas as regras pelas do padrão (incêndio Ribeiro Lopes)? As suas alterações se perdem — exporte antes se quiser guardar.', 'Voltar ao padrão'))) return; S.rules = RR.DEFAULT(); S.rDisc = S.rules.disc[0].id; drawRules(); }

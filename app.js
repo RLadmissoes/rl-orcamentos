@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.5';
+const APP_VERSION = '1.0.6';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -361,13 +361,15 @@ function linkRow(r, comp, warnList) {
 async function link(r, comp, warnList, remember) {
   const old = snap(r), nr = linkRow(r, comp, warnList);
   const rows = [nr], olds = [old], logs = [L(r, 'VÍNCULO', `${comp.c} (${comp.b}) — ${comp.d.slice(0, 80)}${nr.warn ? ' · ATENÇÃO: ' + nr.warn : ''}`)];
-  const mappings = [];
+  const mappings = []; S.lastIguais = '';
   if (remember && !nr.warn) {
-    const key = mapKey(r.odesc || r.d, r.u); mappings.push([key, comp.id]);
-    // aplica o mesmo vínculo aos itens iguais ainda sem vínculo deste orçamento
-    for (const o of projRows()) if (o.id !== r.id && !o.code && !o.excl && !o.del && mapKey(o.odesc || o.d, o.u) === key) {
-      olds.push(snap(o)); const n2 = linkRow(o, comp, []); n2.reason = 'Mesmo vínculo (memória)'; rows.push(n2); logs.push(L(o, 'VÍNCULO', `${comp.c} — aplicado pela memória`));
-    }
+    const key = mapKey(r.odesc || r.d, r.u);
+    /* 1.0.6: itens iguais (mesmo texto da lista + unidade) — o app mostra onde estão e você escolhe */
+    const cands = projRows().filter(o => o.id !== r.id && !o.code && !o.excl && !o.del && mapKey(o.odesc || o.d, o.u) === key);
+    const pick = cands.length ? await iguaisDlg(r, comp, cands) : { ids: [], mem: 'disc' };
+    if (pick.mem === 'disc') mappings.push([memKey(memDiscOf(r), key), comp.id]); else if (pick.mem === 'all') mappings.push([key, comp.id]);
+    for (const id of pick.ids) { const o = row(id); if (!o) continue; olds.push(snap(o)); const n2 = linkRow(o, comp, []); n2.reason = 'Mesmo vínculo (itens iguais)'; rows.push(n2); logs.push(L(o, 'VÍNCULO', `${comp.c} — item igual ao ${((S.built.index.get(r.id) || {}).n) || ''}`)); }
+    S.lastIguais = pick.tops || '';
   }
   pushUndo('vínculo', olds); await commit(rows, logs, { mappings });
   S.lastMerge = await autoMerge(rows.map(x => x.id));
@@ -410,9 +412,14 @@ $('#tb').addEventListener('click', e => {
     const k = tr.dataset.g;
     if (S.dMode === 'search' && !S.sTarget) { S.sGroup = k; render(); return; }
     const g = S.built.index.get(k);
-    if (S.closed.has(k)) S.closed.delete(k);
-    else if (g && g.depth >= S.lvl && !(S.lvl >= 99)) { S.lvl = g.depth + 1 > S.built.maxDepth ? 99 : g.depth + 1; S.closed.clear(); for (const t of S.built.flat) if (t.kind === 'g' && t.key !== k && t.depth === g.depth && !ancestors(k).includes(t.key)) S.closed.add(t.key); }
-    else S.closed.add(k);
+    const showAll = S.lvl >= 99 || S.lvl > S.built.maxDepth, isOpen = t => !S.closed.has(t.key) && (t.depth < S.lvl || showAll);
+    if (g && isOpen(g)) S.closed.add(k);
+    else if (g && g.depth >= S.lvl && !showAll) {
+      /* 1.0.6: sobe o nível, mas só abre o caminho tocado — o que estava fechado continua fechado */
+      const was = new Set(S.built.flat.filter(t => t.kind === 'g' && isOpen(t)).map(t => t.key));
+      S.lvl = g.depth + 1 > S.built.maxDepth ? 99 : g.depth + 1; S.closed.clear();
+      for (const t of S.built.flat) if (t.kind === 'g' && t.key !== k && !was.has(t.key)) S.closed.add(t.key);
+    } else S.closed.delete(k);
     render(); return;
   }
   const id = +tr.dataset.id;
@@ -508,9 +515,11 @@ function renderDrawer() {
     let s = '';
     if (it.status === STATUS.REV) s += `<div class="alert">${ic('alert')}<div><b>Atenção:</b> ${esc(r.warn)}. Confira se a composição atual serve ou troque.</div></div><div style="display:flex;gap:6px;margin:8px 0 10px;flex-wrap:wrap"><button class="btn sm" data-keep>${ic('check')}Manter vínculo atual</button><button class="btn sm" data-search>${ic('search')}Trocar composição</button></div>`;
     const sg = getSugg(r).filter(x => S.eng.comps.has(x[0]));
+    const jb = it.status === STATUS.SEM ? joinBox(r, it) : '';
+    if (!sg.length) s += jb;
     if (sg.length) {
       const cS = sg.filter(x => S.eng.comps.get(x[0]).b === 'SINAPI').length;
-      s += `<div class="minichips" data-sugf><span data-v="all" class="${S.sugF === 'all' ? 'on' : ''}">Todas <b>${sg.length}</b></span><span data-v="SINAPI" class="${S.sugF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sugF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${sg.length - cS}</b></span></div><div class="sugs">`;
+      s += `<div class="minichips" data-sugf><span data-v="all" class="${S.sugF === 'all' ? 'on' : ''}">Todas <b>${sg.length}</b></span><span data-v="SINAPI" class="${S.sugF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sugF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${sg.length - cS}</b></span>${it.status === STATUS.SEM ? `<button class="btn sm topsearch" data-search>${ic('search')}Buscar outra</button>` : ''}</div>${jb}<div class="sugs">`;
       const shown = sg.filter(x => S.sugF === 'all' || S.eng.comps.get(x[0]).b === S.sugF);
       if (!shown.length) s += `<div class="muted">Nenhuma sugestão desta base.</div>`;
       shown.forEach(([cid, sc, w]) => {
@@ -580,10 +589,11 @@ $('#drawer').addEventListener('click', async e => {
   if (u) {
     const cid = +u.dataset.use, comp = S.eng.comps.get(cid), w = (getSugg(r).find(x => x[0] === cid) || [])[2] || [];
     const n = await link(r, comp, w, $('#remember') ? $('#remember').checked : true); const lr = row(r.id);
-    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais` : ''}${S.lastMerge ? ' · juntado com a linha igual da etapa' : ''}${lr && lr.warn ? ' · ficou em “Revisar vínculo”' : ''}`, 'Desfazer', doUndo);
+    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais${S.lastIguais ? ' (' + S.lastIguais + ')' : ''}` : ''}${S.lastMerge ? ' · juntado com a linha igual da etapa' : ''}${lr && lr.warn ? ' · ficou em “Revisar vínculo”' : ''}`, 'Desfazer', doUndo);
     await learnEquiv(w); if (row(r.id) && !row(r.id).del && !(await offerFamily(row(r.id), comp))) nextPending(r.id); return;
   }
   if (t.closest('[data-search]')) { openSearch(r); return; }
+  const jn = t.closest('[data-join]'); if (jn) { await joinWith(r, row(+jn.dataset.join)); return; }
   if (t.closest('[data-just]')) { const tx = ($('#justTx').value || '').trim(); if (!tx) return toast('Escreva a justificativa.'); const old = snap(r), nr = snap(r); nr.just = tx; pushUndo('justificar', [old]); await commit([nr], [L(r, 'JUSTIFICATIVA', `Quantidade ${qfmt(r.qty)} × lista ${qfmt(r.oqty)}: ${tx}`)]); render(); toast('Justificativa registrada.'); return; }
   if (t.closest('[data-unjust]')) { const old = snap(r), nr = snap(r); delete nr.just; pushUndo('justificativa', [old]); await commit([nr], [L(r, 'JUSTIFICATIVA', 'removida')]); render(); return; }
   const ak = t.closest('[data-ack]'); if (ak) { const old = snap(r), nr = snap(r); nr.ack = Object.assign({}, r.ack, { [ak.dataset.ack]: true }); pushUndo('verificação', [old]); await commit([nr], [L(r, 'VERIFICAÇÃO', RLVerify.TYPES[ak.dataset.ack].t + ' — marcado como certo')]); render(); toast('Alerta resolvido.', 'Desfazer', doUndo); return; }
@@ -706,7 +716,7 @@ function openSearch(target) {
   $('#drawer').innerHTML = ''; render();
   setTimeout(() => { const i = $('#sIn'); if (i) { i.focus(); i.select(); } }, 30);
 }
-function closeSearch() { S.dMode = 'item'; S.sPick = null; if (S.sTarget) S.sel = S.sTarget.id; S.sTarget = null; $('#drawer').innerHTML = ''; render(); }
+function closeSearch() { S.sJoin = null; S.dMode = 'item'; S.sPick = null; if (S.sTarget) S.sel = S.sTarget.id; S.sTarget = null; $('#drawer').innerHTML = ''; render(); }
 function groupLabel(key) { const g = S.built && S.built.index.get(key); return g ? `${g.n} ${g.d}` : ''; }
 function searchComps(q, bank, limit = 80, ex, ctx) {
   if (!String(q || '').trim()) return { res: [], cS: 0, cP: 0, words: [], pct: new Map() };
@@ -733,8 +743,8 @@ function renderSearch(dw) {
     i.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.sQ = i.value; S.sEx = new Set(); S.sIdx = 0; S.sPick = null; drawSearch(); }, 150); };
     i.onkeydown = e => { const res = searchComps(S.sQ, S.sF, 80, S.sEx, sCtx()).res; if (e.key === 'ArrowDown') { S.sIdx = Math.min(S.sIdx + 1, res.length - 1); drawSearch(); e.preventDefault(); } if (e.key === 'ArrowUp') { S.sIdx = Math.max(S.sIdx - 1, 0); drawSearch(); e.preventDefault(); } if (e.key === 'Enter' && res[S.sIdx]) choose(res[S.sIdx].id); if (e.key === 'Escape') { closeSearch(); e.stopPropagation(); } };
   } else { const w = $('#dWide'); if (w) w.outerHTML = wideBtn(); }
-  $('#sMode').innerHTML = S.sTarget ? `${ic('link')}Vincular ao item: “${esc((S.sTarget.odesc || S.sTarget.d).slice(0, 70))}” (${esc(S.sTarget.u)})` : `${ic('plus')}Inserir em&nbsp;<b>${esc(groupLabel(S.sGroup))}</b>`;
-  $('#sFoot').textContent = S.sTarget ? '' : 'Para mudar o destino, toque numa subetapa ou num item da tabela.';
+  $('#sMode').innerHTML = S.sJoin ? `${ic('link')}Juntar ${S.sJoin.length} itens numa composição — toque na composição` : S.sTarget ? `${ic('link')}Vincular ao item: “${esc((S.sTarget.odesc || S.sTarget.d).slice(0, 70))}” (${esc(S.sTarget.u)})` : `${ic('plus')}Inserir em&nbsp;<b>${esc(groupLabel(S.sGroup))}</b>`;
+  $('#sFoot').textContent = S.sTarget || S.sJoin ? '' : 'Para mudar o destino, toque numa subetapa ou num item da tabela.';
   drawSearch();
 }
 function drawSearch() {
@@ -751,6 +761,7 @@ function drawSearch() {
 }
 async function choose(cid) {
   const comp = S.eng.comps.get(cid);
+  if (S.sJoin) { const ids = S.sJoin; S.sJoin = null; closeSearch(); await doJoin(ids, comp); return; }
   if (S.sTarget) {
     const t = row(S.sTarget.id); const n = await link(t, comp, [], localStorage.getItem('rl-remember') !== '0');
     const lr = row(t.id); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}${lr.warn ? ' · ficou em “Revisar vínculo” (' + lr.warn + ')' : ''}`, 'Desfazer', doUndo); closeSearch(); return;

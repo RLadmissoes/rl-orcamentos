@@ -161,7 +161,7 @@
   }
   function guessDiscipline(fileName) {
     const s = String(fileName || '').toUpperCase().replace(/\.XLSX?$/, '');
-    for (const [k, v] of [['IRRI', 'IRRIGAÇÃO'], ['HID', 'HIDRÁULICA'], ['INC', 'INCÊNDIO'], ['PLU', 'PLUVIAL'], ['SAN', 'SANITÁRIA'], ['GAS', 'GÁS'], ['ELE', 'ELÉTRICA']]) if (s.includes('-' + k + '-') || s.startsWith(k + '-') || s.includes('-' + k)) return v;
+    for (const [k, v] of [['IRRI', 'IRRIGAÇÃO'], ['CLI', 'CLIMATIZAÇÃO'], ['HID', 'HIDRÁULICA'], ['INC', 'INCÊNDIO'], ['PLU', 'PLUVIAL'], ['SAN', 'SANITÁRIA'], ['GAS', 'GÁS'], ['ELE', 'ELÉTRICA']]) if (s.includes('-' + k + '-') || s.startsWith(k + '-') || s.includes('-' + k)) return v;
     return s;
   }
   function isSummarySheet(name) { return /resumo|tudo|geral|total|complet/i.test(name); }
@@ -169,7 +169,7 @@
      títulos (linha com 1 célula) antes do cabeçalho: o último é a CATEGORIA, o anterior é a REDE, os de antes (título da lista/pavimento) são ignorados.
      Rede "Nome (Local)" = sub-rede de um local. */
   function parseQi2(rows) {
-    const out = []; let rede = 'Geral', cat = '', headers = null, run = [];
+    const out = []; let rede = 'Geral', cat = '', headers = null, run = [], pav = '', pav0 = '';
     const isTitle = vals => { const f = vals.filter(v => v); return f.length === 1 && vals[0]; };
     for (const row of rows) {
       const vals = Array.from(row || [], x => (x == null ? '' : String(x).trim()));
@@ -177,7 +177,7 @@
       const keys = vals.map(lnorm);
       if (keys.includes('descricao') && keys.includes('quantidade')) {
         headers = {}; keys.forEach((k, i) => { if (!(k in headers)) headers[k] = i; });
-        if (run.length) { cat = run[run.length - 1]; if (run.length >= 2) rede = run[run.length - 2]; }
+        if (run.length) { cat = run[run.length - 1]; if (run.length >= 2) rede = run[run.length - 2]; if (run.length >= 3) { pav = run[run.length - 3]; if (!pav0) pav0 = pav; } }
         run = []; continue;
       }
       if (isTitle(vals)) { const t = keys[0]; if (t.startsWith('lista de materiais') || t.startsWith('altoqi')) continue; run.push(vals[0]); continue; }
@@ -185,13 +185,24 @@
       const get = k => { const i = headers[k]; return i != null && i < vals.length ? vals[i] : ''; };
       const q = parseFloat(get('quantidade').replace(',', '.')); if (!(q > 0) || !get('descricao') || !get('unidade')) continue;
       const m = /^(.*?)\s*\(([^()]+)\)\s*$/.exec(rede);
-      out.push({ rede: m ? m[1].trim() : rede, local: m ? m[2].trim() : '', cat, d: [cat, get('descricao'), get('item')].filter(Boolean).join(' — '), q, u: get('unidade') });
+      out.push({ rede: m ? m[1].trim() : rede, local: m ? m[2].trim() : '', cat, pav, extra: !!(pav0 && pav && lnorm(pav) !== lnorm(pav0)), d: [cat, get('descricao'), get('item')].filter(Boolean).join(' — '), q, u: get('unidade') });
     }
     return out;
   }
   /* monta os itens: sub-rede com mais de uma rede do mesmo local = item próprio; com uma rede só = subgrupo do pavimento */
-  function buildQi2(sheets, mode, chosen, disc) {
+  /* abas com bloco de outro pavimento (ex.: PAV 3 traz o PAV. TÉCNICO, que tem aba própria) */
+  function extraBlocks(sheets, chosen) {
     const parsed = sheets.filter(sh => chosen.includes(sh.name)).map(sh => ({ sh, list: parseQi2(sh.rows) }));
+    const firsts = new Map(parsed.map(({ sh, list }) => [sh.name, lnorm((list.find(e => !e.extra) || {}).pav || '')]));
+    const out = [];
+    for (const { sh, list } of parsed) {
+      const by = new Map(); for (const e of list) if (e.extra) by.set(e.pav, (by.get(e.pav) || 0) + 1);
+      for (const [pv, n] of by) { const other = parsed.find(o => o.sh.name !== sh.name && firsts.get(o.sh.name) === lnorm(pv)); out.push({ sheet: sh.name, pav: pv, n, dup: other ? other.sh.name : '' }); }
+    }
+    return out;
+  }
+  function buildQi2(sheets, mode, chosen, disc, skip) {
+    const parsed = sheets.filter(sh => chosen.includes(sh.name)).map(sh => ({ sh, list: parseQi2(sh.rows).filter(e => !(e.extra && skip && skip.has(sh.name + '\u0001' + e.pav))) }));
     const redesOf = new Map(), sheetsOf = new Map();
     for (const { sh, list } of parsed) for (const e of list) if (e.local) {
       const k = lnorm(e.local); if (!redesOf.has(k)) { redesOf.set(k, new Set()); sheetsOf.set(k, new Set()); }
@@ -270,6 +281,6 @@
     return { name: 'Sintético', cols: [10, 14, 9, 70, 7, 12, 14, 16, 16, 9].concat(M ? [70] : []), rows, merges, freeze: hdr + 1, pend, total: totalOut };
   }
 
-  const api = { parseOrcaFascio, parseCpu, planCpu, parseAvulsa, isAvulsa, parseCompFiles, planBase, parseQiSheet, buildQi, parseQi2, buildQi2, compareSummary, guessDiscipline, isSummarySheet, sinteticoSheet, codeKey, num };
+  const api = { extraBlocks, parseOrcaFascio, parseCpu, planCpu, parseAvulsa, isAvulsa, parseCompFiles, planBase, parseQiSheet, buildQi, parseQi2, buildQi2, compareSummary, guessDiscipline, isSummarySheet, sinteticoSheet, codeKey, num };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLImport = api;
 })(typeof self !== 'undefined' ? self : globalThis);
