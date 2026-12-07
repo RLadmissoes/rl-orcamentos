@@ -193,13 +193,14 @@ function showCtx(c, x, y) {
 function groupMenu(key, x, y) {
   const g = S.built.index.get(key); if (!g) return;
   const c = $('#ctx');
-  c.innerHTML = `<div class="ctxh">${esc(g.n + ' ' + g.d)}</div><div data-g="new">${ic('plus')}Nova etapa abaixo</div><div data-g="child">${ic('plus')}Nova subetapa dentro</div><div data-g="ren">${ic('edit')}Renomear</div><hr>
+  c.innerHTML = `<div class="ctxh">${esc(g.n + ' ' + g.d)}</div><div data-g="new">${ic('plus')}Nova etapa abaixo</div><div data-g="child">${ic('plus')}Nova subetapa dentro</div><div data-g="ren">${ic('edit')}Renomear</div><hr><div data-g="memo">${ic('pen')}Memorial e medidas…</div><div data-g="model">${ic('layers')}Modelos de memorial…</div><hr>
    <div data-g="copy">${ic('copy')}Copiar etapa (com itens)</div>${S.clip ? `<div data-g="paste">${ic('paste')}Colar aqui${S.clip.group ? ' (etapa)' : ` (${S.clip.rows.length} itens)`}</div>` : ''}<div data-g="dup">${ic('copy')}Duplicar etapa</div><hr>
    <div data-g="up">${ic('up')}Mover para cima</div><div data-g="dn">${ic('chev')}Mover para baixo</div><div data-g="sel">${ic('list')}Selecionar itens da etapa</div><hr><div data-g="del" class="danger">${ic('trash')}Excluir etapa…</div>`;
   showCtx(c, x, y);
   c.onclick = async ev => {
     const a = ev.target.closest('[data-g]')?.dataset.g; if (!a) return; c.style.display = 'none';
     try {
+      if (a === 'memo') etapaMemo(key); if (a === 'model') modelsDlg(key);
       if (a === 'new') newGroup(key, false); if (a === 'child') newGroup(key, true); if (a === 'ren') renameGroup(key);
       if (a === 'copy') { const rs = projRows().filter(r => !r.del && underKey(r, key)); S.clip = { group: key, rows: rs.map(snap), cut: false }; updPaste(); toast(`Etapa copiada (${rs.length} itens). Toque e segure em outra etapa → Colar aqui.`); }
       if (a === 'paste') { if (S.clip.group) pasteGroup(key); else pasteAt(key.split(KSEP), Infinity); }
@@ -235,6 +236,7 @@ async function pasteAt(path, afterOrd) {
   } else {
     const ids = nextIds(clip.rows.length);
     clip.rows.forEach((o, i) => { const nr = snap(o); nr.id = ids[i]; nr.pid = S.pid; setPath(nr, path); nr.ord = afterOrd + step * (i + 1); delete nr.ack; delete nr.just; rows.push(nr); logs.push(L(nr, 'COLADO', 'cópia de ' + (o.code || o.d.slice(0, 40)))); });
+    remapRefs(rows, new Map(clip.rows.map((o, i) => [o.id, ids[i]])));
   }
   if (!rows.length) return;
   pushUndo(clip.cut ? 'mover' : 'colar', olds.length ? olds : rows.map(r => Object.assign(snap(r), { del: true })));
@@ -287,7 +289,7 @@ async function renameGroup(key) {
   const to = parts.slice(0, -1).concat([name]).join(KSEP); if (S.built.index.get(to)) return toast('Já existe uma etapa com esse nome aqui.');
   const rs = projRows().filter(r => !r.del && underKey(r, key)), olds = rs.map(snap), rows = rs.map(r => { const nr = snap(r); setPath(nr, remapKey(keyOfPath(pathOf(r)), key, to).split(KSEP)); return nr; });
   const p = Object.assign({}, proj()); const go2 = {}; Object.entries(p.gord || {}).forEach(([k, v]) => go2[remapKey(k, key, to)] = v); p.gord = go2;
-  p.egroups = (p.egroups || []).map(e => remapKey(keyOfPath(e), key, to).split(KSEP));
+  p.egroups = (p.egroups || []).map(e => remapKey(keyOfPath(e), key, to).split(KSEP)); remapEtapaData(p, key, to, false);
   if (S.foco.has(key)) { S.foco.delete(key); S.foco.add(to); saveFoco(); }
   pushUndo('renomear etapa', olds); await commit(rows, [{ pid: p.id, action: 'ETAPA', details: `renomeada: ${old} → ${name}` }], { projects: [p] }); S.projects[S.projects.findIndex(x => x.id === p.id)] = p; render();
 }
@@ -297,7 +299,8 @@ async function pasteGroup(targetKey) {
   let name = srcName; const exists = n => S.built.index.get(parent.concat([n]).join(KSEP)); if (exists(name)) { name = srcName + ' (cópia)'; let i = 2; while (exists(name)) name = `${srcName} (cópia ${i++})`; }
   const to = parent.concat([name]).join(KSEP), ids = nextIds(clip.rows.length);
   const rows = clip.rows.map((o, i) => { const nr = snap(o); nr.id = ids[i]; nr.pid = S.pid; setPath(nr, remapKey(keyOfPath(pathOf(o)), src, to).split(KSEP)); delete nr.ack; delete nr.just; return nr; });
-  const p = Object.assign({}, proj()); ensureGord(p, targetKey); const base = p.gord[targetKey] || 0;
+  remapRefs(rows, new Map(clip.rows.map((o, i) => [o.id, ids[i]])));
+  const p = Object.assign({}, proj()); ensureGord(p, targetKey); const base = p.gord[targetKey] || 0; remapEtapaData(p, src, to, true);
   Object.entries(proj().gord || {}).forEach(([k, v]) => { if (k !== src && k.startsWith(src + KSEP)) p.gord[remapKey(k, src, to)] = v; });
   p.gord[to] = base + 5;
   if (!rows.length) p.egroups = (p.egroups || []).concat([to.split(KSEP)]);
@@ -314,12 +317,12 @@ async function delGroup(key) {
   const rs = projRows().filter(r => !r.del && underKey(r, key)), name = key.split(KSEP).slice(-1)[0];
   let mode = 'del';
   if (rs.length) {
-    const ok = await confirmBox('Excluir etapa', `“${esc(name)}” tem <b>${rs.length} item(ns)</b>.<label class="opt"><input type="radio" name="dg" value="del" checked> Excluir a etapa e os itens</label><label class="opt"><input type="radio" name="dg" value="move"> Mover os itens para outra etapa</label>`, 'Continuar');
+    const ok = await confirmBox('Excluir etapa', `“${esc(name)}” tem <b>${rs.length} item(ns)</b>.<div class="ropts"><label><input type="radio" name="dg" value="del" checked><span>Excluir a etapa e os itens</span></label><label><input type="radio" name="dg" value="move"><span>Mover os itens para outra etapa</span></label></div>`, 'Continuar');
     if (!ok) return; mode = ($('input[name="dg"]:checked') || {}).value || 'del';
   } else if (!(await confirmBox('Excluir etapa', `Excluir a etapa vazia “${esc(name)}”?`, 'Excluir'))) return;
   if (mode === 'move') { const k = await groupChooser('Mover os itens para…', key); if (!k) return; clipSet(rs.map(r => r.id), true, true); await pasteAt(k.split(KSEP), Infinity); }
   else if (rs.length) { pushUndo('excluir etapa', rs.map(snap)); await commit(rs.map(r => Object.assign(snap(r), { del: true })), [{ pid: S.pid, action: 'ETAPA', details: `excluída: ${name} (${rs.length} itens)` }]); }
-  const p = Object.assign({}, proj()); p.egroups = (p.egroups || []).filter(e => { const k = keyOfPath(e); return !(k === key || k.startsWith(key + KSEP)); }); await saveProj(p);
+  const p = Object.assign({}, proj()); p.egroups = (p.egroups || []).filter(e => { const k = keyOfPath(e); return !(k === key || k.startsWith(key + KSEP)); }); dropEtapaData(p, key); await saveProj(p);
   S.usage = null; render(); toast(`Etapa “${name}” excluída.`, rs.length && mode === 'del' ? 'Desfazer' : null, rs.length && mode === 'del' ? doUndo : null);
 }
 

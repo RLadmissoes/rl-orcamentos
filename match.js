@@ -31,7 +31,12 @@
   const FAM = [['acionador_bomba', /acionador.*bomba/], ['acionador_manual', /acionador manual|botoeira.*alarme/], ['central_alarme', /central.*(?:alarme|deteccao)/], ['avisador', /avisador|sirene/], ['luminaria_emergencia', /luminaria.*emergencia|autonoma.*led/], ['extintor', /extintor/], ['placa', /placa.*(?:fotoluminescente|sinalizacao)/], ['reservatorio', /reservatorio/], ['vaso_expansao', /vaso de expansao/], ['quadro_bomba', /quadro.*(?:comando|bomba)/], ['abrigo', /abrigo.*hidrante/], ['mangueira', /mangueira/], ['esguicho', /esguicho/]];
   const signature = memo(s => {
     const n = norm(s); let [t, d, a, m] = sig2(s); const raw = s.toLowerCase(); const ds = new Set(d);
-    if (/\bcotovelo\b/.test(n)) t = 'joelho';
+    /* tipo da peça: na lista do QiBuilder o 1º trecho é a categoria (ex.: "PVC soldável azul c/ bucha latão — Joelho 90…"),
+       e "com bucha de latão" é característica, não o tipo */
+    const segs = String(s).split(' — '), core = segs.length >= 3 ? segs.slice(1).join(' ') : String(s);
+    const nc = norm(core).replace(/\b(?:c|com)\s+bucha(?:\s+de)?(?:\s+(?:latao|metalica|bronze))?\b/g, ' ');
+    const tys = all(TYP2, nc); if (tys.length) t = tys[0];
+    if (/\bcotovelo\b/.test(nc)) t = 'joelho';
     if (/\badapt\b/.test(n) && t === 'registro') t = 'adaptador';
     for (const [f, re] of FAM) if (re.test(n)) { t = f; break; }
     if (t === 'joelho' && !a) { const z = /\b(?:joelho|cotovelo)\s+(45|90)\b/.exec(n); a = z ? z[1] : null; }
@@ -65,6 +70,7 @@
     if (na.includes('esgoto') && ['reservacao', 'agua fria', 'agua pluvial'].some(w => nb.includes(w)) && !nb.includes('esgoto')) out.push('Aplicação incompatível com esgoto');
     if (na.includes('pluvial') && nb.includes('esgoto') && !nb.includes('pluvial')) out.push('Aplicação incompatível com pluvial');
     for (const mk of ['luva de correr', 'juncao simples', 'serie reforcada', 'corrugado', 'perfurado']) if (na.includes(mk) && !nb.includes(mk)) out.push('Característica ausente: ' + mk);
+    if (/\bbucha (?:de )?latao\b/.test(na) && /\b(joelho|te|luva)\b/.test(nb) && !/\bbucha\b/.test(nb)) out.push('Característica ausente: bucha de latão');
     if (na.includes('esgoto') && ['prumada de agua', 'dreno de ar condicionado', 'alambrado', 'dreno subsuperficial'].some(t => nb.includes(t))) out.push('Aplicação incompatível');
     if (na.includes('galvanizado') && nb.includes('alambrado')) out.push('Aplicação incompatível');
     const xa = attributes(a), ya = attributes(b);

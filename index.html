@@ -58,7 +58,9 @@
         <span class="kc hp edit" id="kBdiBox" title="Alterar BDI do orçamento"><small>BDI</small><b id="kBdi">—</b></span>
         <div class="grow"></div>
         <button class="ib" id="confBtn" title="Modo conferência — um item pendente por vez"><svg class="i" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg></button>
-        <button class="ib" id="openSearch" title="Buscar ou inserir composição (Ctrl K)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg></button>
+        <button class="ib lb" id="locBtn" title="Localizar no orçamento — item, código, palavra ou quantidade (Ctrl F)"><svg class="i" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><span>Localizar</span></button>
+        <button class="ib lb" id="openSearch" title="Inserir composição da base (Ctrl K)"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14M12 5v14"/></svg><span>Inserir</span></button>
+        <button class="ib lb" id="colBtn" title="Colunas — mostrar, ocultar e arrumações prontas"><svg class="i" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 4v16"/></svg><span>Colunas</span></button>
         <button class="ib" data-act="openImport" title="Importar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M17 8l-5-5-5 5M12 3v12"/></svg></button>
         <div class="dd"><button class="ib pri" id="expBtn" title="Exportar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></button>
           <div class="menu" id="expMenu"><div data-x="sint">Orçamento sintético — Excel<small>padrão OrçaFascio</small></div><div data-x="work">Cópia do trabalho (.rlo)</div></div></div>
@@ -75,15 +77,24 @@
         <div class="seg" id="lvl"></div>
         <div class="filter sm"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="flt" placeholder="Filtrar"></div><button class="btn sm pri hidden" id="pasteBtn"></button>
       </div>
+      <div class="fbar" id="fbar">
+        <div class="fin"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="locQ" placeholder="Item, código, palavra ou quantidade…" enterkeyhint="search" autocomplete="off"></div>
+        <div class="lchips" id="locF"></div>
+        <span class="lcnt" id="locN"></span>
+        <button class="ib" id="locPrev" title="Anterior (Shift+Enter)">‹</button><button class="ib" id="locNext" title="Próximo (Enter)">›</button>
+        <button class="ib" id="locList" title="Mostrar/ocultar a lista de resultados"><svg class="i" viewBox="0 0 24 24"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></button>
+        <button class="ib" id="locX" title="Fechar (Esc)"><svg class="i" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
+      </div>
+      <div class="rlist" id="locR"></div>
       <div class="work">
         <div class="tablewrap" id="tw">
-          <table>
-            <thead><tr><th style="width:96px">Item</th><th>Código</th><th>Banco</th><th>Descrição</th><th>Und</th><th class="r">Quant.</th><th class="r">V. unit.</th><th class="r">BDI</th><th class="r">V. unit. c/ BDI</th><th class="r">Total</th><th class="r" style="width:96px">Peso</th><th>Situação</th></tr></thead>
+          <table id="otb">
+            <colgroup id="cg"></colgroup><thead><tr id="thr"></tr></thead>
             <tbody id="tb"></tbody>
           </table>
           <div class="bulk" id="bulk"><span id="bulkN">0 selecionados</span>
             <button class="btn sm" id="bApprove">Aprovar 1ª sugestão</button>
-            <button class="btn sm" id="bCopy">Copiar</button><button class="btn sm" id="bCut">Recortar</button><button class="btn sm" id="bMove">Mover para etapa</button><button class="btn sm" id="bUnlink">Desvincular</button>
+            <button class="btn sm" id="bCopy">Copiar</button><button class="btn sm" id="bCut">Recortar</button><button class="btn sm" id="bMove">Mover para etapa</button><button class="btn sm" id="bMemo">✎ Memorial…</button><button class="btn sm" id="bUnlink">Desvincular</button>
             <button class="btn sm" id="bExcl">Desconsiderar</button><button class="btn sm red" id="bDel">Excluir</button>
             <button class="btn sm" id="bClear">Limpar</button>
           </div>
@@ -145,5 +156,6 @@
 <script src="store.js"></script>
 <script src="app.js"></script>
 <script src="app2.js"></script>
+<script src="app3.js"></script>
 </body>
 </html>

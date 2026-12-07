@@ -242,7 +242,8 @@
     const B = built, P = proj, rows = [], merges = [];
     const fmtPct = v => (Math.round(v * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + '%';
     const r = (...cells) => rows.push(cells);
-    r({ v: P.obra || P.name, s: 9 }); merges.push('A1:J1');
+    const M = typeof opts.memo === 'function' ? opts.memo : null;
+    r({ v: P.obra || P.name, s: 9 }); merges.push(M ? 'A1:K1' : 'A1:J1');
     if (opts.header) {
       if (P.ref) r({ v: 'REFERÊNCIAS: ' + P.ref, s: 1 });
       r({ v: 'OBRA :', s: 1 }, P.obra || P.name);
@@ -250,23 +251,23 @@
       r({ v: 'ORÇAMENTO :', s: 1 }, 'ORÇAMENTO SINTÉTICO', '', '', P.bdiText || ('BDI: ' + fmtPct(P.bdi)));
     }
     r({ v: 'Planilha Orçamentária Sintética', s: 1 }); rows.push(null);
-    const hdr = rows.length; r(...['Item', 'Código', 'Banco', 'Descrição', 'Und', 'Quant.', 'Valor Unit', 'Valor Unit com BDI', 'Total', 'Peso (%)'].map(v => ({ v, s: 2 })));
+    const hdr = rows.length; r(...['Item', 'Código', 'Banco', 'Descrição', 'Und', 'Quant.', 'Valor Unit', 'Valor Unit com BDI', 'Total', 'Peso (%)'].concat(M ? ['Memorial de cálculo'] : []).map(v => ({ v, s: 2 })));
     const isPend = s => s !== 'OK' && s !== 'EXCLUÍDO';
     let pend = 0, totalOut = 0, semOut = 0;
     const total = opts.pend ? B.flat.filter(x => x.kind === 'i' && x.status !== 'EXCLUÍDO').reduce((a, x) => a + (x.status === 'OK' ? x.tot : (x.pb || 0) * (+x.r.qty || 0)), 0) : B.total;
     for (const x of B.flat) {
-      if (x.kind === 'g') { const sg = x.depth === 1 ? 3 : 4, sn = x.depth === 1 ? 6 : 7; r({ v: x.n, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: x.d, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: Math.round(x.total * 100) / 100, s: sn }, { v: total ? x.total / total : 0, s: 8 }); continue; }
+      if (x.kind === 'g') { const sg = x.depth === 1 ? 3 : 4, sn = x.depth === 1 ? 6 : 7; r({ v: x.n, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: x.d, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: Math.round(x.total * 100) / 100, s: sn }, { v: total ? x.total / total : 0, s: 8 }, ...(M ? [{ v: M(x) || '', s: 10 }] : [])); continue; }
       if (x.status === 'EXCLUÍDO') continue;
       if (isPend(x.status)) { pend++; if (!opts.pend) continue; }
       const t = x.status === 'OK' ? x.tot : (x.pb || 0) * (+x.r.qty || 0);
       totalOut += t; semOut += x.status === 'OK' ? x.sem : (x.price || 0) * (+x.r.qty || 0);
       const vb = opts.bdiTag && x.r.bdi != null ? `${(Math.round(x.pb * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} \n (BDI ${fmtPct(x.bdi)})` : x.pb;
-      r({ v: x.n, s: 0 }, { v: x.r.code || '', s: 0 }, { v: x.r.bank === 'SINAPI' ? 'SINAPI' : x.r.bank ? 'Próprio' : '', s: 0 }, { v: x.r.d, s: 10 }, { v: x.r.u, s: 0 }, { v: +x.r.qty || 0, s: 5 }, { v: x.price, s: 5 }, { v: vb, s: typeof vb === 'number' ? 5 : 10 }, { v: Math.round(t * 100) / 100, s: 5 }, { v: total ? t / total : 0, s: 8 });
+      r({ v: x.n, s: 0 }, { v: x.r.code || '', s: 0 }, { v: x.r.bank === 'SINAPI' ? 'SINAPI' : x.r.bank ? 'Próprio' : '', s: 0 }, { v: x.r.d, s: 10 }, { v: x.r.u, s: 0 }, { v: +x.r.qty || 0, s: 5 }, { v: x.price, s: 5 }, { v: vb, s: typeof vb === 'number' ? 5 : 10 }, { v: Math.round(t * 100) / 100, s: 5 }, { v: total ? t / total : 0, s: 8 }, ...(M ? [{ v: M(x) || '', s: 10 }] : []));
     }
     rows.push(null);
     if (opts.totals) { r('', '', '', '', '', '', '', { v: 'Total sem BDI', s: 1 }, { v: Math.round(semOut * 100) / 100, s: 5 }); r('', '', '', '', '', '', '', { v: 'Total do BDI', s: 1 }, { v: Math.round((totalOut - semOut) * 100) / 100, s: 5 }); r('', '', '', '', '', '', '', { v: 'Total Geral', s: 1 }, { v: Math.round(totalOut * 100) / 100, s: 5 }); }
     if (pend && !opts.pend) { rows.push(null); r({ v: `Atenção: ${pend} item(ns) pendente(s) (sem vínculo / revisar / custo incompleto) não estão nesta planilha.`, s: 1 }); }
-    return { name: 'Sintético', cols: [10, 14, 9, 70, 7, 12, 14, 16, 16, 9], rows, merges, freeze: hdr + 1, pend, total: totalOut };
+    return { name: 'Sintético', cols: [10, 14, 9, 70, 7, 12, 14, 16, 16, 9].concat(M ? [70] : []), rows, merges, freeze: hdr + 1, pend, total: totalOut };
   }
 
   const api = { parseOrcaFascio, parseCpu, planCpu, parseAvulsa, isAvulsa, parseCompFiles, planBase, parseQiSheet, buildQi, parseQi2, buildQi2, compareSummary, guessDiscipline, isSummarySheet, sinteticoSheet, codeKey, num };

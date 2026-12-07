@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.4';
+const APP_VERSION = '1.0.5';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -54,9 +54,9 @@ function toast(msg, act, fn, ms) {
   $('#toasts').appendChild(t); arm();
 }
 function busy(on, txt) { $('#busy').classList.toggle('on', !!on); if (txt) $('#busyT').textContent = txt; }
-function confirmBox(title, html, yes = 'Confirmar') {
+function confirmBox(title, html, yes = 'Confirmar', no) {
   return new Promise(res => {
-    $('#mT').textContent = title; $('#mB').innerHTML = html; $('#mYes').textContent = yes; $('#modal').classList.add('on');
+    $('#mT').textContent = title; $('#mB').innerHTML = html; $('#mYes').textContent = yes; $('#mNo').textContent = no || 'Cancelar'; $('#modal').classList.add('on');
     const done = v => { S.famPick = $$('#mB [data-fi]').filter(x => x.checked).map(x => +x.dataset.fi); $('#modal').classList.remove('on'); res(v); };
     $('#mYes').onclick = () => done(true); $('#mNo').onclick = () => done(false);
   });
@@ -262,7 +262,7 @@ function render() {
   const p = proj(); if (!p) return;
   const B = S.built = S.eng.build(projRows(), p.bdi, p.gord, p.egroups);
   S.alerts = RLVerify.verify(proj(), B, S.eng, RLMatch.warnings); S.alertBy = new Map(); for (const a of S.alerts) { if (!S.alertBy.has(a.rid)) S.alertBy.set(a.rid, []); S.alertBy.get(a.rid).push(a); }
-  renderHeader(B);
+  renderHeader(B); drawHead();
   const filtering = S.filt !== 'all' || !!S.q;
   const showItems = S.lvl >= 99 || S.lvl > B.maxDepth;
   const has = new Set();
@@ -278,7 +278,8 @@ function render() {
       if ((filtering || S.foco.size) && !has.has(x.key) && filtering) continue;
       const open = !S.closed.has(x.key) && (x.depth < S.lvl || showItems);
       const target = S.dMode === 'search' && !S.sTarget && S.sGroup === x.key;
-      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''}" data-g="${esc(x.key)}"><td><span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}</td><td></td><td></td><td class="desc">${esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${x.pend ? `<span class="tag w" style="margin-left:6px">${ic('alert')}${x.pend}</span>` : ''}</td><td></td><td></td><td></td><td></td><td></td><td class="r sub-total">${brl(x.total)}</td><td class="r">${pct(x.total, tot)}</td><td></td></tr>`);
+      const gh = locHit('g:' + x.key), gc = gh && locCur('g:' + x.key);
+      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''} ${gh ? 'hit' : ''} ${gc ? 'cur' : ''}" data-g="${esc(x.key)}">${tdRow({ n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}`, d: `${gh ? locMk(esc(x.d)) : esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${x.pend ? `<span class="tag w" style="margin-left:6px">${ic('alert')}${x.pend}</span>` : ''}`, tot: brl(x.total), peso: pct(x.total, tot), mem: groupMemoCell(x.key) }, { tot: 'r sub-total' })}</tr>`);
       if (!open) hideUnder = x.key;
       continue;
     }
@@ -286,12 +287,16 @@ function render() {
     const r = x.r, pend = isPend(x.status), ok = x.status === STATUS.OK, peso = tot ? x.tot / tot * 100 : 0;
     const ra = S.alertBy && S.alertBy.get(r.id), zero = !(+r.qty > 0);
     const yel = RLRules.isLong({ c: r.code, b: r.bank });
-    const cls = ['row', pend || zero ? 'pend' : '', x.status === STATUS.EXCL ? 'excl' : '', yel ? 'yel' : '', (S.sel === r.id || S.multi.has(r.id)) ? 'sel' : ''].join(' ');
-    out.push(`<tr class="${cls}" data-id="${r.id}"><td><span class="ind" style="width:${(x.depth - 1) * 9}px"></span>${x.n}</td><td>${esc(r.code) || '<span class="muted">—</span>'}</td><td>${bankPill(r.bank)}</td>
-      <td class="desc"><div class="dl">${esc(r.d)}</div>${r.mem && r.mem.length ? `<span class="tag g">${r.mem.length} itens da lista</span>` : ''}${yel ? '<span class="tag y">trocar por COMP</span>' : ''}</td><td>${esc(r.u)}</td><td class="r"><span class="qty ${zero ? 'qz' : ''}" data-q="${r.id}">${zero ? ic('alert') : ''}${qfmt(r.qty)}</span></td>
-      <td class="r">${r.code ? brl(x.price) : '<span class="muted">—</span>'}</td><td class="r">${r.bdi != null ? `<span class="tag bdi2">${brl(x.bdi)}%</span>` : brl(x.bdi) + '%'}</td><td class="r">${r.code ? brl(x.pb) : '<span class="muted">—</span>'}</td>
-      <td class="r">${ok ? brl(x.tot) : '<span class="muted">fora do total</span>'}</td>
-      <td class="r"><div class="peso">${peso ? `<i style="width:${Math.max(2, Math.min(50, peso * 1.6))}px"></i>` : ''}${peso.toFixed(2).replace('.', ',')}%</div></td><td class="st">${stTag(x)}${ra && ra.some(a => a.k !== 'zero') ? ` <span class="tag w" title="${esc(ra.map(a => RLVerify.TYPES[a.k].t + ': ' + a.msg).join('\n'))}">⚑ ${ra.length}</span>` : ''}</td></tr>`);
+    const lh = locHit(r.id), mk = (f, h) => lh && locField(r.id, f) ? locMk(h) : h;
+    const cls = ['row', pend || zero ? 'pend' : '', x.status === STATUS.EXCL ? 'excl' : '', yel ? 'yel' : '', (S.sel === r.id || S.multi.has(r.id)) ? 'sel' : '', lh ? 'hit' : '', lh && locCur(r.id) ? 'cur' : ''].join(' ');
+    out.push(`<tr class="${cls}" data-id="${r.id}">${tdRow({
+      n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span>${mk('n', x.n)}`, c: r.code ? mk('c', esc(r.code)) : '<span class="muted">—</span>', b: bankPill(r.bank),
+      d: `<div class="dl">${mk('d', esc(r.d))}</div>${r.mem && r.mem.length ? `<span class="tag g">${r.mem.length} itens da lista</span>` : ''}${yel ? '<span class="tag y">trocar por COMP</span>' : ''}`, u: esc(r.u),
+      q: `<span class="qty ${zero ? 'qz' : ''} ${lh && locField(r.id, 'q') ? 'qhit' : ''}" data-q="${r.id}">${zero ? ic('alert') : ''}${qfmt(r.qty)}</span>`,
+      vu: r.code ? brl(x.price) : '<span class="muted">—</span>', bdi: r.bdi != null ? `<span class="tag bdi2">${brl(x.bdi)}%</span>` : brl(x.bdi) + '%', vub: r.code ? brl(x.pb) : '<span class="muted">—</span>',
+      tot: ok ? brl(x.tot) : '<span class="muted">fora do total</span>', peso: `<div class="peso">${peso ? `<i style="width:${Math.max(2, Math.min(50, peso * 1.6))}px"></i>` : ''}${peso.toFixed(2).replace('.', ',')}%</div>`,
+      mem: lh && locField(r.id, 'm') ? locMk(memoCell(r)) : memoCell(r),
+      st: `${stTag(x)}${ra && ra.some(a => a.k !== 'zero') ? ` <span class="tag w" title="${esc(ra.map(a => RLVerify.TYPES[a.k].t + ': ' + a.msg).join('\n'))}">⚑ ${ra.length}</span>` : ''}` })}</tr>`);
   }
   paintRows(out);
   $('#bulk').classList.toggle('on', S.multi.size > 1); $('#bulkN').textContent = S.multi.size + ' selecionados';
@@ -302,7 +307,7 @@ function render() {
 let paintToken = 0;
 function paintRows(out) {
   const tb = $('#tb'), tok = ++paintToken, FIRST = 250, STEP = 400;
-  if (!out.length) { tb.innerHTML = `<tr><td colspan="12" style="text-align:center;padding:40px" class="muted">Nenhum item nesta visualização.</td></tr>`; return; }
+  if (!out.length) { tb.innerHTML = `<tr><td colspan="${visKeys().length}" style="text-align:center;padding:40px" class="muted">Nenhum item nesta visualização.</td></tr>`; return; }
   tb.innerHTML = out.slice(0, FIRST).join('');
   let i = FIRST;
   const more = () => { if (tok !== paintToken || i >= out.length) return; tb.insertAdjacentHTML('beforeend', out.slice(i, i + STEP).join('')); i += STEP; setTimeout(more, 0); };
@@ -497,6 +502,7 @@ function renderDrawer() {
     ${r.fp != null && r.pm !== 'base' && r.code ? (() => { const c = S.eng.comp(r.code, r.bank); const bp = c && !it.of ? S.eng.compPrice(c.id)[0] : null; return `<div class="cmp"><span>Preço unitário (do OrçaFascio)</span><b>R$ ${brl(r.fp)}</b>${bp != null ? `<span>Mesma composição na base do app</span><b>R$ ${brl(bp)}</b>` : ''}${r.onum && r.onum !== it.n ? `<span>Item no arquivo original</span><b>${esc(r.onum)}</b>` : ''}</div>`; })() : ''}
     ${it.of ? `<div class="alert" style="background:#ECEEF1;color:#3E4A56">${ic('file')}<div><b>Composição só existe no OrçaFascio.</b> Está na base própria do app com o preço do arquivo e <b>sem insumos</b>. O item entra no total normalmente. Para completar a abertura: Importar › Composições do OrçaFascio.</div></div>` : ''}
     <div class="orig">Origem: <b>${esc((r.grp && r.grp.length ? r.grp : [r.disc, r.sub]).join(' / '))}</b>${r.src ? ` · ${esc(r.src)}` : ''}<br>Texto original: <b>${esc(r.odesc || r.d)}</b>${r.oqty != null && +r.oqty !== +r.qty ? `<br>Quantidade original: <b>${qfmt(r.oqty)}</b>` : ''}</div></div>`;
+  h += memoSec(r);
   if (r.mem && r.mem.length) h += sec('mem', 'list', 'Itens da lista dentro desta linha', `(${r.mem.length})`, memHtml(r), false);
   if (it.status === STATUS.SEM || it.status === STATUS.REV) {
     let s = '';
@@ -511,7 +517,7 @@ function renderDrawer() {
         const c = S.eng.comps.get(cid), [pr, prBad] = S.eng.compPrice(cid), k = sg.findIndex(x => x[0] === cid);
         const uw = unitkey(c.u) !== unitkey(r.u) ? [`Unidade: ${r.u} × ${c.u}`] : [];
         const ws = uw.concat(w || []);
-        s += `<div class="sug"><div class="top1">${bankPill(c.b)}<b>${esc(c.c)}</b><span class="muted">· ${esc(c.u)} ·</span> ${prBad ? `<span class="tag w">${ic('alert')}sem preço na base</span>` : `<span class="muted">R$ ${brl(pr)}</span>`}${usesTag(c)}<span class="score" title="Semelhança com o texto original">${sc}%<i><b style="width:${sc}%"></b></i></span></div><div class="d">${esc(c.d)}</div>${ws.map(x => `<div class="alert">${ic('alert')}${esc(x)}</div>`).join('')}<div class="meta"><button class="btn sm ${k === 0 && !ws.length ? 'pri' : ''}" data-use="${cid}">${ic('link')}Usar esta</button>${k === 0 ? '<span>Mais parecida</span>' : ''}</div></div>`;
+        s += `<div class="sug"><div class="top1">${bankPill(c.b)}<b>${esc(c.c)}</b><span class="score" title="Semelhança com o texto original">${sc}%<i><b style="width:${sc}%"></b></i></span></div><div class="sub1"><span>${esc(c.u)}${prBad ? '' : ` · R$ ${brl(pr)}`}</span>${prBad ? `<span class="tag w">${ic('alert')}sem preço na base</span>` : ''}${usesTag(c)}</div><div class="d">${esc(c.d)}</div>${ws.map(x => `<div class="alert">${ic('alert')}${esc(x)}</div>`).join('')}<div class="meta"><button class="btn sm ${k === 0 && !ws.length ? 'pri' : ''}" data-use="${cid}">${ic('link')}Usar esta</button>${k === 0 ? '<span>Mais parecida</span>' : ''}</div></div>`;
       });
       s += '</div>';
     } else if (it.status === STATUS.SEM) s += `<div class="muted" style="margin-bottom:8px">Nenhuma composição parecida foi encontrada automaticamente.</div>`;
@@ -548,6 +554,7 @@ function renderDrawer() {
   const dq = $('#dQty'); if (dq) dq.onchange = () => setQty(row(r.id), dq.value);
   const rm = $('#remember'); if (rm) rm.onchange = () => localStorage.setItem('rl-remember', rm.checked ? '1' : '0');
   if (!(secState.hist ?? true)) loadHist(r);
+  memoAfterDraw();
 }
 async function loadHist(r) {
   const all = await S.store.changes(r.pid); const mine = all.filter(c => c.rid === r.id).reverse();
@@ -1115,12 +1122,13 @@ async function exportCheck() {
 }
 function exportDialog() {
   const pend = S.built ? S.built.counts.sem + S.built.counts.rev + S.built.counts.custo : 0;
-  impShow('Exportar orçamento sintético', `<div class="muted" style="margin-bottom:10px">Colunas do OrçaFascio: Item, Código, Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total, Peso (%).</div>
+  impShow('Exportar orçamento sintético', `<div class="muted" style="margin-bottom:10px">Colunas do OrçaFascio: Item, Código, Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total, Peso (%) — e, se marcar, Memorial de cálculo.</div>
    <div class="opt">
      <label><input type="checkbox" id="xH" checked><span><b>Cabeçalho com obra, local, referência e BDI</b></span></label>
      <label><input type="checkbox" id="xB" checked><span><b>Mostrar “(BDI x%)” nos itens com BDI diferenciado</b>Como o OrçaFascio faz.</span></label>
      <label><input type="checkbox" id="xT" checked><span><b>Total sem BDI, total do BDI e total geral</b></span></label>
      <label><input type="checkbox" id="xP"><span><b>Incluir os ${pend} item(ns) pendente(s)</b>Por padrão ficam fora, com aviso no fim da planilha.</span></label>
+     <label><input type="checkbox" id="xM" ${anyMemo() ? 'checked' : ''}><span><b>Coluna “Memorial de cálculo”</b>Medidas na linha da etapa e cada conta com os números já trocados. Itens sem texto próprio levam o da etapa. O “✓ confere” não vai para o Excel.</span></label>
      ${S.foco.size ? `<label><input type="checkbox" id="xF" checked><span><b>Só as etapas em foco (${S.foco.size})</b></span></label>` : ''}
    </div>
    <div style="display:flex;gap:8px;margin-top:18px"><div class="grow"></div><button class="btn pri" data-ia="expGo">Gerar Excel</button></div>`);
@@ -1129,7 +1137,7 @@ function exportDialog() {
     try {
       const p = proj(); let B = S.built;
       if ($('#xF') && $('#xF').checked) B = S.eng.build(projRows().filter(r => S.foco.has(((r.grp && r.grp.length ? r.grp : [r.disc]))[0])), p.bdi, p.gord, p.egroups);
-      const sh = RLImport.sinteticoSheet(p, B, { header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked });
+      const sh = RLImport.sinteticoSheet(p, B, { header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked, memo: $('#xM') && $('#xM').checked ? memoExport : null });
       const blob = await RLXlsx.writeXlsx([sh]);
       const f = new File([blob], `Sintetico - ${p.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim()}_${stamp()}.xlsx`, { type: blob.type });
       busy(false); impClose();
