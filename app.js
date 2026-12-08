@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.10';
+const APP_VERSION = '1.0.11';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -1170,7 +1170,8 @@ async function exportCheck() {
 }
 function exportDialog() {
   const pend = S.built ? S.built.counts.sem + S.built.counts.rev + S.built.counts.custo : 0;
-  impShow('Exportar orçamento sintético', `<div class="muted" style="margin-bottom:10px">Colunas do OrçaFascio: Item, Código, Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total, Peso (%) — e, se marcar, Memorial de cálculo.</div>
+  const semExato = S.built ? new Set(S.built.flat.filter(x => x.kind === 'i' && x.r.code && x.r.bank === 'PRÓPRIO' && x.status !== 'EXCLUÍDO').map(x => S.eng.comp(x.r.code, x.r.bank)).filter(c => c && !c.c0).map(c => c.c)) : new Set();
+  impShow('Exportar orçamento sintético', `${semExato.size ? `<div class="alert" style="margin-bottom:10px">${ic('alert')}<div><b>${semExato.size} composição(ões) própria(s) sem o código/descrição exatos do OrçaFascio</b> (ex.: ${[...semExato].slice(0, 4).map(esc).join(', ')}). O OrçaFascio só aceita se for idêntico (maiúsculas, espaços). Antes de exportar, atualize a base: <b>Composições › Atualizar base própria</b> com o arquivo “Composições com Preço Unitário” do OrçaFascio.</div></div>` : ''}<div class="muted" style="margin-bottom:10px">Colunas do OrçaFascio: Item, Código, Banco, Descrição, Und, Quant., Valor Unit, Valor Unit com BDI, Total, Peso (%) — e, se marcar, Memorial de cálculo.</div>
    <div class="opt">
      <label><input type="checkbox" id="xH" checked><span><b>Cabeçalho com obra, local, referência e BDI</b></span></label>
      <label><input type="checkbox" id="xB" checked><span><b>Mostrar “(BDI x%)” nos itens com BDI diferenciado</b>Como o OrçaFascio faz.</span></label>
@@ -1185,7 +1186,7 @@ function exportDialog() {
     try {
       const p = proj(); let B = S.built;
       if ($('#xF') && $('#xF').checked) B = S.eng.build(projRows().filter(r => S.foco.has(((r.grp && r.grp.length ? r.grp : [r.disc]))[0])), p.bdi, p.gord, p.egroups);
-      const sh = RLImport.sinteticoSheet(p, B, { header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked, memo: $('#xM') && $('#xM').checked ? memoExport : null });
+      const sh = RLImport.sinteticoSheet(p, B, { comp: (c, b) => S.eng.comp(c, b), header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked, memo: $('#xM') && $('#xM').checked ? memoExport : null });
       const blob = await RLXlsx.writeXlsx([sh]);
       const f = new File([blob], `Sintetico - ${p.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim()}_${stamp()}.xlsx`, { type: blob.type });
       busy(false); impClose();

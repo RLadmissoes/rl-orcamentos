@@ -5,6 +5,7 @@
   const E = root.RLEngine || require('./engine.js');
   const { norm, unitkey, mapKey } = E;
   const txt = v => (v == null ? '' : String(v)).replace(/\s+/g, ' ').trim();
+  const raw = v => (v == null ? '' : String(v)).replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, '');
   function num(v) {
     if (typeof v === 'number') return v;
     const m = /^\s*(-?[\d.]+,\d+|-?\d+(?:\.\d+)?)/.exec(String(v == null ? '' : v)); if (!m) return null;
@@ -65,7 +66,7 @@
       if (!r || !r.length) continue; const a = txt(r[0]);
       if (/c[oó]digo/i.test(txt(r[1])) && /banco/i.test(txt(r[2]))) { const hd = Array.from(r, txt); C = { und: hd.findIndex(x => /^und/i.test(x)), q: hd.findIndex(x => /^quant/i.test(x)), vu: hd.findIndex(x => /^valor unit/i.test(x)) }; continue; }
       if (!C) continue;
-      if (a === 'Composição') { const bank = bankOf(r[2]); const code = codeKey(r[1], bank); cur = { c: code, b: bank, d: txt(r[3]), u: txt(r[C.und]), mp: num(r[C.vu]) || 0, parts: [] }; if (!res.has(code + '\u0001' + bank)) res.set(code + '\u0001' + bank, cur); else cur = null; continue; }
+      if (a === 'Composição') { const bank = bankOf(r[2]); const code = codeKey(r[1], bank); cur = { c: code, b: bank, d: txt(r[3]), u: txt(r[C.und]), mp: num(r[C.vu]) || 0, parts: [], c0: raw(r[1]), d0: raw(r[3]) }; /* 1.0.10: c0/d0 = exatamente como no OrçaFascio (o OrçaFascio só aceita de volta se for idêntico) */ if (!res.has(code + '\u0001' + bank)) res.set(code + '\u0001' + bank, cur); else cur = null; continue; }
       if (cur && (a === 'Composição Auxiliar' || a === 'Insumo')) { const bank = bankOf(r[2]), other = bank !== 'SINAPI' && !/pr[oó]pri/i.test(txt(r[2])); cur.parts.push([a === 'Insumo' || other ? 'INS' : 'COMP', codeKey(r[1], bank), bank, txt(r[3]), txt(r[C.und]), num(r[C.q]) || 0, num(r[C.vu]) || 0]); continue; }
       if (/MO sem LS|Valor do BDI|Quant\. =>/.test(String(r[4] || '') + String(r[0] || '') + String(r[2] || ''))) cur = null;
     }
@@ -108,10 +109,11 @@
   /* 1.0.4: o OrçaFascio sempre vence — cria, completa e atualiza; nunca apaga */
   function planBase(cpu, comps, parts) {
     const idx = baseIndex(comps); let nextId = comps.reduce((m, c) => Math.max(m, c.id), 0) + 1;
-    const create = [], fill = [], update = [], same = [];
+    const create = [], fill = [], update = [], same = [], rawFix = [];
     for (const [k, c] of cpu) {
       const ex = idx.get(k);
-      if (!ex) { create.push({ comp: { id: nextId++, c: c.c, b: 'PRÓPRIO', d: c.d, u: c.u, mp: c.mp, from: 'OrçaFascio' }, parts: c.parts }); continue; }
+      if (!ex) { create.push({ comp: { id: nextId++, c: c.c, b: 'PRÓPRIO', d: c.d, u: c.u, mp: c.mp, from: 'OrçaFascio', c0: c.c0, d0: c.d0 }, parts: c.parts }); continue; }
+      if (c.c0 && (ex.c0 !== c.c0 || ex.d0 !== c.d0)) rawFix.push({ comp: ex, c0: c.c0, d0: c.d0 });
       const old = parts[ex.id] || [];
       if (ex.of || !old.length) { fill.push({ comp: ex, parts: c.parts, d: c.d, u: c.u, mp: c.mp }); continue; }
       const what = [];
@@ -125,7 +127,7 @@
       }
       if (what.length) update.push({ comp: ex, parts: c.parts, d: c.d, u: c.u, what }); else same.push(ex);
     }
-    return { create, fill, update, same };
+    return { create, fill, update, same, rawFix };
   }
   /* decide o que muda na base própria: completa as "sem abertura", cria as que faltam, (opcional) atualiza as existentes */
   function planCpu(cpu, comps, parts, updateExisting) {
@@ -280,7 +282,8 @@
       const t = x.status === 'OK' ? x.tot : (x.pb || 0) * (+x.r.qty || 0);
       totalOut += t; semOut += x.status === 'OK' ? x.sem : (x.price || 0) * (+x.r.qty || 0);
       const vb = opts.bdiTag && x.r.bdi != null ? `${(Math.round(x.pb * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 })} \n (BDI ${fmtPct(x.bdi)})` : x.pb;
-      r({ v: x.n, s: 0 }, { v: x.r.code || '', s: 0 }, { v: x.r.bank === 'SINAPI' ? 'SINAPI' : x.r.bank ? 'Próprio' : '', s: 0 }, { v: x.r.d, s: 10 }, { v: x.r.u, s: 0 }, { v: +x.r.qty || 0, s: 5 }, { v: x.price, s: 5 }, { v: vb, s: typeof vb === 'number' ? 5 : 10 }, { v: Math.round(t * 100) / 100, s: 5 }, { v: total ? t / total : 0, s: 8 }, ...(M ? [{ v: M(x) || '', s: 10 }] : []));
+      const xc = opts.comp && x.r.code ? opts.comp(x.r.code, x.r.bank) : null; /* 1.0.10: código e descrição exatos da base (como vieram do OrçaFascio), não o texto antigo do item */
+      r({ v: x.n, s: 0 }, { v: (xc && xc.c0) || x.r.code || '', s: 0 }, { v: x.r.bank === 'SINAPI' ? 'SINAPI' : x.r.bank ? 'Próprio' : '', s: 0 }, { v: xc ? (xc.d0 || xc.d) : x.r.d, s: 10 }, { v: x.r.u, s: 0 }, { v: +x.r.qty || 0, s: 5 }, { v: x.price, s: 5 }, { v: vb, s: typeof vb === 'number' ? 5 : 10 }, { v: Math.round(t * 100) / 100, s: 5 }, { v: total ? t / total : 0, s: 8 }, ...(M ? [{ v: M(x) || '', s: 10 }] : []));
     }
     rows.push(null);
     if (opts.totals) { r('', '', '', '', '', '', '', { v: 'Total sem BDI', s: 1 }, { v: Math.round(semOut * 100) / 100, s: 5 }); r('', '', '', '', '', '', '', { v: 'Total do BDI', s: 1 }, { v: Math.round((totalOut - semOut) * 100) / 100, s: 5 }); r('', '', '', '', '', '', '', { v: 'Total Geral', s: 1 }, { v: Math.round(totalOut * 100) / 100, s: 5 }); }

@@ -23,11 +23,13 @@ const RLAuth = (() => {
   const users = () => (A && Array.isArray(A.users) ? A.users : []);
   const active = () => users().length > 0;
 
-  async function fetchAcesso() {
+  /* 1.0.10: com rede lenta/presa o app ficava em tela branca esperando esta conferência — agora desiste em 4 s */
+  async function fetchAcesso(ms) {
+    const ac = window.AbortController ? new AbortController() : null, t = ac ? setTimeout(() => ac.abort(), ms || 4000) : 0;
     try {
-      const r = await fetch('acesso.js?t=' + Date.now(), { cache: 'no-store' });
+      const r = await fetch('acesso.js?t=' + Date.now(), ac ? { cache: 'no-store', signal: ac.signal } : { cache: 'no-store' });
       if (!r.ok) return null; const a = parse(await r.text()); SS('rl-acesso-cache', a); return a;
-    } catch (_) { return null; }
+    } catch (_) { return null; } finally { clearTimeout(t); }
   }
   async function sessUser() {
     const s = LS('rl-sess'); if (!s || !s.u || Date.now() > s.exp) return null;
@@ -112,8 +114,15 @@ const RLAuth = (() => {
   function logout(msg) { SS('rl-sess', null); me = null; if (msg) SS('rl-auth-msg', msg); location.reload(); }
 
   async function gate() {
+    const local = LS('rl-acesso-cache') || window.RL_ACESSO || { users: [] };
+    if (!(local.users || []).length && !((window.RL_ACESSO || {}).users || []).length) {
+      /* login desligado: abre na hora e confere a lista em segundo plano */
+      A = local; me = null;
+      fetchAcesso().then(f => { if (f) { online = true; A = f; if (active()) lockNow('O login foi ligado. Entre com seu usuário.'); } });
+      return;
+    }
     const f = await fetchAcesso(); online = !!f;
-    A = f || LS('rl-acesso-cache') || window.RL_ACESSO || { users: [] };
+    A = f || local;
     if (!active()) { me = null; return; }
     me = await sessUser();
     if (!me) { const m = LS('rl-auth-msg'); SS('rl-auth-msg', null); await showLogin(m || ''); }

@@ -430,7 +430,7 @@ async function updateBase() {
    ${plan.fill.length ? `<details><summary><b>Completar (${plan.fill.length})</b></summary>${L2(plan.fill, x => `<div class="bl"><b>${esc(x.comp.c)}</b> ${esc(x.comp.d.slice(0, 110))} <span class="muted">sem abertura → ${x.parts.length} itens</span></div>`)}</details>` : ''}
    ${plan.update.length ? `<details><summary><b>Alteradas (${plan.update.length})</b></summary>${L2(plan.update, x => `<div class="bl"><b>${esc(x.comp.c)}</b> ${esc(x.comp.d.slice(0, 90))}<div class="muted" style="font-size:12px">${esc(x.what.slice(0, 6).join(' · '))}${x.what.length > 6 ? ' …' : ''}</div></div>`)}</details>` : ''}
    ${effect.length ? `<table class="map" style="margin-top:10px"><tr><td colspan="3" style="font-weight:600">Efeito nos orçamentos</td></tr>${effect.map(e => `<tr><td>${esc(e.name)}</td><td>${e.n} item(ns)</td><td>${e.of ? '<span class="muted">mantém os preços do arquivo do OrçaFascio</span>' : `R$ ${brl(e.a)} → <b>R$ ${brl(e.b)}</b>`}</td></tr>`).join('')}</table>` : ''}
-   <div style="display:flex;gap:8px;margin-top:16px;align-items:center"><span class="muted">Uma cópia de segurança é guardada antes.</span><div class="grow"></div><button class="btn" data-ia="cancel">Cancelar</button><button class="btn pri" data-ia="baseGo" ${plan.create.length + plan.fill.length + plan.update.length ? '' : 'disabled'}>Aplicar ${plan.create.length + plan.fill.length + plan.update.length} mudança(s)</button></div>`);
+   <div style="display:flex;gap:8px;margin-top:16px;align-items:center"><span class="muted">Uma cópia de segurança é guardada antes.</span><div class="grow"></div><button class="btn" data-ia="cancel">Cancelar</button><button class="btn pri" data-ia="baseGo" ${plan.create.length + plan.fill.length + plan.update.length + (plan.rawFix || []).length ? '' : 'disabled'}>Aplicar ${plan.create.length + plan.fill.length + plan.update.length} mudança(s)${(plan.rawFix || []).length ? ` + código/descrição exatos em ${plan.rawFix.length}` : ''}</button></div>`);
   IA.cancel = impClose;
   IA.baseGo = async () => {
     busy(true, 'Atualizando a base própria…');
@@ -447,6 +447,8 @@ function applyBasePlan(plan) {
   for (const x of plan.create) { S.base.comps.push(x.comp); S.base.parts[x.comp.id] = x.parts; }
   for (const x of plan.fill) { const c = x.comp; const nc = Object.assign({}, c, { d: x.d || c.d, u: x.u || c.u }); delete nc.of; S.base.comps[S.base.comps.indexOf(c)] = nc; S.base.parts[c.id] = x.parts; }
   for (const x of plan.update) { const c = x.comp; const nc = Object.assign({}, c, { d: x.d, u: x.u, edited: nowIso() }); delete nc.of; S.base.comps[S.base.comps.indexOf(c)] = nc; S.base.parts[c.id] = x.parts; }
+  /* 1.0.10: guarda código e descrição exatamente como no OrçaFascio (também nas que não mudaram) */
+  for (const x of plan.rawFix || []) { const i = S.base.comps.findIndex(c => c.id === x.comp.id); if (i >= 0) S.base.comps[i] = Object.assign({}, S.base.comps[i], { c0: x.c0, d0: x.d0 }); }
 }
 function baseEffect(plan) {
   try {
