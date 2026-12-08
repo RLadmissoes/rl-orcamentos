@@ -181,13 +181,14 @@ async function splitRow(r) {
 function ctxMenu(id, x, y) {
   const r = row(id); S.sel = id; if (!S.multi.has(id) && !S.selMode) S.multi.clear(); S.dMode = 'item'; render();
   const c = $('#ctx'), many = S.multi.size > 1;
-  c.innerHTML = `${!many ? `<div data-a="link">${ic('link')}${r.code ? 'Trocar composição' : 'Vincular composição'}</div>${r.code ? `<div data-a="unlink">${ic('unlink')}Desvincular</div>` : ''}` : ''}<div data-a="ex">${ic('eyeoff')}${r.excl ? 'Reconsiderar' : 'Desconsiderar'}</div><hr>
+  c.innerHTML = `${!many ? `<div data-a="insC">${ic('plus')}Inserir composição</div><div data-a="insQ">${ic('tagc')}Inserir cotação</div><hr>` : ''}${!many ? `<div data-a="link">${ic('link')}${r.code ? 'Trocar composição' : 'Vincular composição'}</div>${r.code ? `<div data-a="unlink">${ic('unlink')}Desvincular</div>` : ''}` : ''}<div data-a="ex">${ic('eyeoff')}${r.excl ? 'Reconsiderar' : 'Desconsiderar'}</div><hr>
    <div data-a="copy">${ic('copy')}Copiar${many ? ` (${S.multi.size})` : ''}</div><div data-a="cut">${ic('cut')}Recortar${many ? ` (${S.multi.size})` : ''}</div>${S.clip ? `<div data-a="paste">${ic('paste')}Colar depois deste (${S.clip.rows.length})</div>` : ''}${!many ? `<div data-a="dup">${ic('copy')}Duplicar</div>` : ''}<div data-a="moveto">${ic('move')}Mover para etapa…</div><hr>
    ${!many ? `<div data-a="up">${ic('up')}Mover para cima</div><div data-a="dn">${ic('chev')}Mover para baixo</div><hr>` : ''}<div data-a="multi">${ic('list')}${S.selMode ? 'Sair da seleção de vários' : 'Selecionar vários'}</div><hr><div data-a="del" class="danger">${ic('trash')}Excluir${many ? ` ${S.multi.size} itens` : ' item'}</div>`;
   showCtx(c, x, y);
   c.onclick = async ev => {
     const a = ev.target.closest('[data-a]')?.dataset.a; if (!a) return; c.style.display = 'none';
     const ids = many ? [...S.multi] : [id];
+    if (a === 'insC' || a === 'insQ') { openSearch(); const f = findIt(id); S.sGroup = f ? f.it.parent : S.sGroup; S.sAfter = id; S.sF = a === 'insQ' ? 'COTAÇÃO' : 'all'; S.sel = id; render(); }
     if (a === 'link') openSearch(r); if (a === 'unlink') unlink(r); if (a === 'ex') toggleEx(ids);
     if (a === 'up') move(r, -1); if (a === 'dn') move(r, 1);
     if (a === 'copy') clipSet(ids, false); if (a === 'cut') clipSet(ids, true);
@@ -206,12 +207,13 @@ function showCtx(c, x, y) {
 function groupMenu(key, x, y) {
   const g = S.built.index.get(key); if (!g) return;
   const c = $('#ctx');
-  c.innerHTML = `<div class="ctxh">${esc(g.n + ' ' + g.d)}</div><div data-g="new">${ic('plus')}Nova etapa abaixo</div><div data-g="child">${ic('plus')}Nova subetapa dentro</div><div data-g="ren">${ic('edit')}Renomear</div><hr><div data-g="memo">${ic('pen')}Memorial e medidas…</div><div data-g="model">${ic('layers')}Modelos de memorial…</div><hr>
+  c.innerHTML = `<div class="ctxh">${esc(g.n + ' ' + g.d)}</div><div data-g="new">${ic('plus')}Nova etapa abaixo</div><div data-g="child">${ic('plus')}Nova subetapa dentro</div><div data-g="ren">${ic('edit')}Renomear</div><hr>${(() => { const sib = siblingsOf(key), i = sib.findIndex(s => s.key === key), pv = sib[i - 1], loose = pv && S.built.flat.some(x => x.kind === 'i' && x.parent === pv.key); const up = g.depth > 1, dn = pv && !loose;
+     return `<div data-g="lvup" class="${up ? '' : 'dis'}">${ic('up')}<span>Subir um nível<small>${up ? 'sai de dentro de “' + esc(key.split(KSEP).slice(-2, -1)[0]) + '”' : 'já está no 1º nível'}</small></span></div><div data-g="lvdn" class="${dn ? '' : 'dis'}">${ic('chev')}<span>Descer um nível<small>${dn ? 'entra dentro de “' + esc(pv.d) + '”' : pv ? '“' + esc(pv.d) + '” tem itens soltos' : 'não há etapa acima no mesmo nível'}</small></span></div><hr>`; })()}<div data-g="memo">${ic('pen')}Memorial e medidas…</div><div data-g="model">${ic('layers')}Modelos de memorial…</div><hr>
    <div data-g="copy">${ic('copy')}Copiar etapa (com itens)</div>${S.clip ? `<div data-g="paste">${ic('paste')}Colar aqui${S.clip.group ? ' (etapa)' : ` (${S.clip.rows.length} itens)`}</div>` : ''}<div data-g="dup">${ic('copy')}Duplicar etapa</div><hr>
    <div data-g="up">${ic('up')}Mover para cima</div><div data-g="dn">${ic('chev')}Mover para baixo</div><div data-g="sel">${ic('list')}Selecionar itens da etapa</div><hr><div data-g="del" class="danger">${ic('trash')}Excluir etapa…</div>`;
   showCtx(c, x, y);
   c.onclick = async ev => {
-    const a = ev.target.closest('[data-g]')?.dataset.g; if (!a) return; c.style.display = 'none';
+    const el = ev.target.closest('[data-g]'); if (!el || el.classList.contains('dis')) return; const a = el.dataset.g; c.style.display = 'none';
     try {
       if (a === 'memo') etapaMemo(key); if (a === 'model') modelsDlg(key);
       if (a === 'new') newGroup(key, false); if (a === 'child') newGroup(key, true); if (a === 'ren') renameGroup(key);
@@ -219,6 +221,7 @@ function groupMenu(key, x, y) {
       if (a === 'paste') { if (S.clip.group) pasteGroup(key); else pasteAt(key.split(KSEP), Infinity); }
       if (a === 'dup') { const rs = projRows().filter(r => !r.del && underKey(r, key)); S.clip = { group: key, rows: rs.map(snap), cut: false }; await pasteGroup(key); }
       if (a === 'up') moveGroup(key, -1); if (a === 'dn') moveGroup(key, 1);
+      if (a === 'lvup') levelMove(key, -1); if (a === 'lvdn') levelMove(key, 1);
       if (a === 'sel') { S.selMode = true; S.multi = new Set(projRows().filter(r => !r.del && underKey(r, key)).map(r => r.id)); render(); }
       if (a === 'del') delGroup(key);
     } catch (err) { logErr(err, 'etapa'); toast('Erro: ' + err.message); }

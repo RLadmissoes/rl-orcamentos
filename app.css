@@ -611,3 +611,17 @@ tr.pc td:first-child{box-shadow:inset 4px 0 0 #7C97B0}
 .tag.rv{color:#B42318;background:#FDECEA;border:1px solid #F3B8B2}
 .btn.ghost{border-color:transparent;background:none;color:#005A8A}
 @media (max-width:760px){.rvf{grid-template-columns:1fr}.rvf .acts{flex-direction:row;flex-wrap:wrap;min-width:0}}
+
+/* 1.0.9 — descrição inteira */
+body.fulldesc .dl{-webkit-line-clamp:unset;display:block}
+
+/* 1.0.9 — tabela da ligação de cotações */
+.ctbl{width:100%;border-collapse:collapse;font-size:12px}.ctbl th{background:#F4F7F9;text-align:left;padding:5px;position:sticky;top:0}.ctbl td{padding:5px;border-bottom:1px solid #EEF1F3;vertical-align:top}.ctbl .r{text-align:right;white-space:nowrap}
+
+/* 1.0.9 — conferido (check manual nas etapas) */
+.cbk{display:inline-flex;align-items:center;justify-content:center;width:19px;height:19px;border:2px solid #9FB3BE;border-radius:5px;background:#fff;margin-right:7px;vertical-align:-4px;cursor:pointer;font-size:12px;font-weight:900;color:#fff;flex:none}
+.cbk.on{background:#1B7F4B;border-color:#1B7F4B}.cbk.part{border-color:#1B7F4B;color:#1B7F4B}.cbk.chg{border-color:#E0861A;color:#E0861A;background:#FFF4E3}
+@media (pointer:coarse){.cbk{width:24px;height:24px}}
+.kc.cnf.ck{background:#E5F5EC}.kc.cnf.ck b{color:#1B7F4B}.kc.cnf.chg b{color:#B86A0C}
+#ctx .dis{opacity:.4;cursor:default}#ctx div small{display:block;font-size:11px;color:#52616B;font-weight:400}#ctx div span{display:inline-block}
+.ctbl{table-layout:fixed}.ctbl td{word-break:break-word}.ctbl th:nth-child(1){width:15%}.ctbl th:nth-child(2){width:11%}.ctbl th:nth-child(3),.ctbl th:nth-child(4){width:30%}.ctbl th:nth-child(5){width:14%}

@@ -3,7 +3,10 @@
 const COTB = 'COTAÇÃO';
 const isCot = c => !!c && c.b === COTB;
 const cotAll = () => S.base.comps.filter(isCot);
-const cotKey = s => String(s == null ? '' : s).replace(/\s+/g, ' ').trim().toUpperCase();
+/* 1.0.9: o código fica exatamente como no OrçaFascio (“COTAÇÃO 2096” e “COTAÇÃO  2096” são duas cotações) */
+const cotKey = s => String(s == null ? '' : s).trim().toUpperCase();
+const cotLoose = s => cotKey(s).replace(/\s+/g, ' ');
+const descKey = s => nrm(String(s || '')).replace(/[^a-z0-9]+/g, '');
 const COT_RE = /^(COTA[CÇ][AÃ]O|COT)\b/i;
 const todayIso = () => new Date().toISOString().slice(0, 10);
 const brDate = iso => iso ? iso.split('-').reverse().join('/') : '';
@@ -186,37 +189,42 @@ async function cotImport() {
 
 /* ---------- ligar as cotações às composições próprias que já as usam (mesmo código) ---------- */
 function cotCorrelatePlan() {
-  const byCode = new Map(cotAll().map(c => [cotKey(c.c), c]));
-  const same = [], diff = [];
+  /* liga só quando código E descrição são iguais; mesmo código com outra descrição = outra cotação (de outro dono, por exemplo) */
+  const byLoose = new Map(); for (const c of cotAll()) { const k = cotLoose(c.c); if (!byLoose.has(k)) byLoose.set(k, []); byLoose.get(k).push(c); }
+  const pickC = (code, desc) => { const L = byLoose.get(cotLoose(code)) || []; const dk = descKey(desc); return { c: L.find(c => descKey(c.d) === dk) || null, other: L[0] || null }; };
+  const same = [], diff = [], other = [];
   for (const [id, ps] of Object.entries(S.base.parts)) (ps || []).forEach((p, i) => {
-    if (p[0] !== 'INS' || p[2] === 'SINAPI') return; const c = byCode.get(cotKey(p[1])); if (!c) return;
-    (Math.abs((+p[6] || 0) - (+c.mp || 0)) <= 0.004 ? same : diff).push({ id: +id, i, c, old: +p[6] || 0 });
+    if (p[0] !== 'INS' || p[2] === 'SINAPI') return; const m = pickC(p[1], p[3]);
+    if (m.c) (Math.abs((+p[6] || 0) - (+m.c.mp || 0)) <= 0.004 ? same : diff).push({ id: +id, i, c: m.c, old: +p[6] || 0, pd: p[3] });
+    else if (m.other) other.push({ id: +id, i, c: m.other, old: +p[6] || 0, pd: p[3] });
   });
-  /* composições próprias que são só uma cotação: mesmo código (vindas do sintético do OrçaFascio) ou 1 insumo-cotação com coef. 1 */
   const wraps = [];
   for (const w of S.base.comps) {
     if (w.b === 'SINAPI' || isCot(w)) continue; const ps = S.base.parts[w.id] || [];
-    let c = null;
-    if (!ps.length) c = byCode.get(cotKey(w.c)); else if (ps.length === 1 && Math.abs((+ps[0][5] || 0) - 1) < 1e-9) c = byCode.get(cotKey(ps[0][1]));
-    if (!c) continue;
-    const rows = S.budget.filter(r => !r.del && r.code === w.c && r.bank === w.b); if (rows.length) wraps.push({ w, c, rows });
+    let m = null;
+    if (!ps.length) m = pickC(w.c, w.d); else if (ps.length === 1 && Math.abs((+ps[0][5] || 0) - 1) < 1e-9) m = pickC(ps[0][1], ps[0][3]);
+    if (!m || !m.c) continue;
+    const rows = S.budget.filter(r => !r.del && r.code === w.c && r.bank === w.b); if (rows.length) wraps.push({ w, c: m.c, rows });
   }
-  return { same, diff, wraps };
+  return { same, diff, other, wraps };
 }
 async function cotCorrelate(afterImport) {
   const P = cotCorrelatePlan();
-  if (!P.same.length && !P.diff.length && !P.wraps.length) { if (!afterImport) toast('Nenhuma composição própria usa cotações com o mesmo código — nada a ligar.'); return; }
+  if (!P.same.length && !P.diff.length && !P.wraps.length) { if (!afterImport) toast(`Nenhuma composição própria usa estas cotações com código e descrição iguais — nada a ligar.${P.other.length ? ` (${P.other.length} com mesmo código e outra descrição ficam como estão.)` : ''}`, null, null, 7000); return; }
   const nWr = P.wraps.reduce((a, x) => a + x.rows.length, 0), compsN = new Set(P.same.concat(P.diff).map(x => x.id)).size;
-  impShow('Ligar cotações às composições', `<div class="muted" style="margin-bottom:10px">As suas composições próprias que usam estas cotações como insumo (mesmo código) passam a buscar o preço na cotação: mudou a cotação, mudam as composições.</div>
-   <div class="kv4"><div><small>Insumos ligáveis</small><b>${P.same.length + P.diff.length}</b></div><div><small>em composições</small><b>${compsN}</b></div><div class="${P.diff.length ? '' : 'g'}"><small>Com preço diferente</small><b>${P.diff.length}</b></div><div><small>Composições “só 1 cotação”</small><b>${P.wraps.length}</b></div></div>
-   ${P.diff.length ? `<div style="font-weight:600;margin-top:12px">Preço diferente na composição × na cotação</div><div class="llist" style="max-height:170px">${P.diff.slice(0, 300).map(x => { const w = S.eng.comps.get(x.id); return `<div><b>${esc(x.c.c)}</b> em ${esc(w ? w.c : '?')} · R$ ${brl(x.old)} → <b>R$ ${brl(+x.c.mp || 0)}</b></div>`; }).join('')}</div>
-     <div class="ropts" style="margin-top:6px"><label><input type="radio" name="cdf" value="use" checked><span><b>Usar o preço da cotação</b> nestas ${P.diff.length} também</span></label><label><input type="radio" name="cdf" value="keep"><span><b>Manter o preço antigo</b> nelas (não ligar estas)</span></label></div>` : ''}
-   ${P.wraps.length ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cWr" checked><span>Passar os <b>${nWr}</b> item(ns) de orçamento que estão em composições “só 1 cotação” (${P.wraps.slice(0, 4).map(x => esc(x.w.c)).join(', ')}${P.wraps.length > 4 ? '…' : ''}) para a cotação direto</span></label>` : ''}
-   <div class="muted" style="margin-top:10px">Itens importados do OrçaFascio com preço do arquivo continuam com o preço do arquivo. Dá para desfazer pela cópia automática feita antes.</div>
-   <div style="display:flex;gap:8px;margin-top:18px"><div class="grow"></div><button class="btn" data-ia="close0">Agora não</button><button class="btn cotb" data-ia="corGo">Ligar</button></div>`);
+  const cn = id => { const w = S.eng.comps.get(id); return w ? w.c : '?'; };
+  const row3 = (x, res) => `<tr><td>${esc(x.c.c)}</td><td>${esc(cn(x.id))}</td><td>${esc(x.pd || '')}</td><td>${esc(x.c.d)}</td><td class="r">${brl(x.old)}${res === 'o' ? ' · ' : ' → '}<b>${brl(+x.c.mp || 0)}</b></td></tr>`;
+  impShow('Ligar cotações às composições', `<div class="muted" style="margin-bottom:10px">Só liga quando <b>código e descrição</b> são iguais. Ligada, a composição passa a buscar o preço na cotação: mudou a cotação, mudam as composições.</div>
+   <div class="kv4"><div class="g"><small>Ligam (iguais)</small><b>${P.same.length}</b></div><div><small>Mesma peça, preço diferente</small><b>${P.diff.length}</b></div><div><small>Mesmo código, outra cotação</small><b>${P.other.length}</b></div><div><small>Composições “só 1 cotação”</small><b>${P.wraps.length}</b></div></div>
+   ${P.diff.length ? `<div style="font-weight:600;margin-top:12px">Mesma peça, preço diferente</div><div class="llist" style="max-height:200px"><table class="ctbl"><tr><th>Código</th><th>Composição</th><th>Descrição na composição</th><th>Descrição da cotação</th><th class="r">Preço</th></tr>${P.diff.slice(0, 300).map(x => row3(x, 'd')).join('')}</table></div>
+     <div class="ropts" style="margin-top:6px"><label><input type="radio" name="cdf" value="keep" checked><span><b>Manter o preço antigo</b> nelas (não ligar estas)</span></label><label><input type="radio" name="cdf" value="use"><span>Usar o preço da cotação nestas ${P.diff.length}</span></label></div>` : ''}
+   ${P.other.length ? `<details style="margin-top:10px"><summary style="cursor:pointer"><b>${P.other.length}</b> com o mesmo código mas <b>outra descrição</b> — não serão ligadas (ver)</summary><div class="llist" style="max-height:200px"><table class="ctbl"><tr><th>Código</th><th>Composição</th><th>Descrição na composição</th><th>Descrição da cotação</th><th class="r">Preço</th></tr>${P.other.slice(0, 300).map(x => row3(x, 'o')).join('')}</table></div></details>` : ''}
+   ${P.wraps.length ? `<label class="check" style="margin-top:10px"><input type="checkbox" id="cWr"><span>Passar os <b>${nWr}</b> item(ns) de orçamento que estão em composições “só 1 cotação” (${P.wraps.slice(0, 4).map(x => esc(x.w.c)).join(', ')}${P.wraps.length > 4 ? '…' : ''}) para a cotação direto</span></label>` : ''}
+   <div class="muted" style="margin-top:10px">Itens importados do OrçaFascio com preço do arquivo continuam com o preço do arquivo. Antes de ligar o app guarda uma cópia automática.</div>
+   <div style="display:flex;gap:8px;margin-top:18px"><div class="grow"></div><button class="btn" data-ia="close0">Agora não</button><button class="btn cotb" data-ia="corGo">Ligar ${P.same.length} iguais</button></div>`);
   IA.close0 = () => impClose();
   IA.corGo = async () => {
-    const keep = ($('input[name="cdf"]:checked') || {}).value === 'keep', wr = $('#cWr') && $('#cWr').checked;
+    const keep = ($('input[name="cdf"]:checked') || { value: 'keep' }).value !== 'use', wr = $('#cWr') && $('#cWr').checked;
     await S.store.keepBackup('antes de ligar cotações');
     let n = 0; for (const x of P.same.concat(keep ? [] : P.diff)) { const p = S.base.parts[x.id][x.i]; S.base.parts[x.id][x.i] = ['COMP', x.c.c, COTB, x.c.d, x.c.u || p[4], p[5], 0]; n++; }
     const rows = [], logs = [];
@@ -394,3 +402,85 @@ $('#authCard') && $('#authCard').addEventListener('click', async e => {
   if (a === 'dl') { const f = new File([RLAuth.fileText(D)], 'acesso.js', { type: 'text/javascript' }); download(f); toast('acesso.js baixado. Suba no GitHub substituindo o antigo.', null, null, 8000); }
 });
 document.addEventListener('click', e => { const o = e.target.closest('[data-opencot]'); if (o) { cSel = +o.dataset.opencot; cNew = false; go('cot'); } });
+
+/* =================== 1.0.9 — SUBIR / DESCER UM NÍVEL DA ETAPA =================== */
+async function levelMove(key, dir) {
+  const parts = key.split(KSEP), name = parts[parts.length - 1], parentKey = parts.slice(0, -1).join(KSEP);
+  let to, prev = null;
+  if (dir < 0) { if (parts.length < 2) return toast('Já está no 1º nível.'); to = parts.slice(0, -2).concat([name]).join(KSEP); }
+  else {
+    const sib = siblingsOf(key), i = sib.findIndex(g => g.key === key); prev = sib[i - 1];
+    if (!prev) return toast('Não há etapa acima no mesmo nível.');
+    if (S.built.flat.some(x => x.kind === 'i' && x.parent === prev.key)) return toast(`“${prev.d}” tem itens soltos; mova-os para uma subetapa antes.`);
+    to = prev.key + KSEP + name;
+  }
+  if (S.built.index.get(to)) return toast('Já existe uma etapa com esse nome lá.');
+  const oldP = JSON.parse(JSON.stringify(proj()));
+  const rs = projRows().filter(r => !r.del && underKey(r, key)), olds = rs.map(snap);
+  const rows = rs.map(r => { const nr = snap(r); setPath(nr, remapKey(keyOfPath(pathOf(r)), key, to).split(KSEP)); return nr; });
+  const p = Object.assign({}, proj());
+  if (dir < 0) ensureGord(p, parentKey); else p.gord = Object.assign({}, p.gord || {});
+  const go2 = {}; Object.entries(p.gord || {}).forEach(([k, v]) => go2[remapKey(k, key, to)] = v); p.gord = go2;
+  p.gord[to] = dir < 0 ? (p.gord[parentKey] || 0) + 5 : 1e9;
+  p.egroups = (p.egroups || []).map(e => remapKey(keyOfPath(e), key, to).split(KSEP));
+  remapEtapaData(p, key, to, false);
+  if (S.foco.has(key)) { S.foco.delete(key); S.foco.add(to); saveFoco(); }
+  await commit(rows, [{ pid: p.id, action: 'ETAPA', details: `${dir < 0 ? 'subiu' : 'desceu'} um nível: ${name}` }], { projects: [p] }); S.projects[S.projects.findIndex(x => x.id === p.id)] = p;
+  to.split(KSEP).forEach((_, i, a) => S.closed.delete(a.slice(0, i + 1).join(KSEP)));
+  if (dir > 0 && S.lvl < 99 && to.split(KSEP).length > S.lvl) S.lvl = Math.min(99, to.split(KSEP).length);
+  S.usage = null; render();
+  const undoIt = async () => { await commit(olds, [{ pid: oldP.id, action: 'ETAPA', details: 'nível desfeito: ' + name }], { projects: [oldP] }); S.projects[S.projects.findIndex(x => x.id === oldP.id)] = oldP; S.usage = null; render(); toast('Desfeito.'); };
+  if (dir < 0) {
+    const pp = proj(), restRows = projRows().some(r => !r.del && underKey(r, parentKey));
+    const restG = (pp.egroups || []).some(e => { const k = keyOfPath(e); return k !== parentKey && k.startsWith(parentKey + KSEP); });
+    const pName = parentKey.split(KSEP).slice(-1)[0], inEg = (pp.egroups || []).some(e => keyOfPath(e) === parentKey);
+    if (!restRows && !restG) {
+      const del = !inEg || await confirmBox('Etapa ficou vazia', `“<b>${esc(pName)}</b>” ficou sem nada dentro. Excluir? Assim “<b>${esc(name)}</b>” fica com o número dela.`, 'Excluir a vazia');
+      if (del) { const p2 = Object.assign({}, pp); p2.gord = Object.assign({}, p2.gord); p2.gord[to] = p2.gord[parentKey] != null ? p2.gord[parentKey] : p2.gord[to]; delete p2.gord[parentKey]; p2.egroups = (p2.egroups || []).filter(e => keyOfPath(e) !== parentKey); dropEtapaData(p2, parentKey); await saveProj(p2); render(); }
+      toast(`“${name}” subiu um nível${del && inEg ? ` e “${pName}” (vazia) foi excluída` : ''}.`, 'Desfazer', undoIt, 7000); return;
+    }
+    toast(`“${name}” subiu um nível — agora logo depois de “${pName}”.`, 'Desfazer', undoIt, 7000);
+  } else toast(`“${name}” desceu um nível — agora dentro de “${prev.d}”.`, 'Desfazer', undoIt, 7000);
+}
+
+/* =================== 1.0.9 — CONFERIDO (check manual nas etapas) =================== */
+function confSig(key) {
+  let h = 5381; const rs = projRows().filter(r => !r.del && underKey(r, key)).sort((a, b) => a.id - b.id);
+  for (const r of rs) { const t = `${r.id}|${r.code}|${r.bank}|${r.qty}|${r.excl ? 1 : 0}|${keyOfPath(pathOf(r))};`; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; }
+  return rs.length + ':' + (h >>> 0).toString(36);
+}
+function confKids(key) {
+  const B = S.built; if (!B) return []; if (!B._kids) { B._kids = new Map(); for (const x of B.flat) if (x.kind === 'g') { const pk = x.key.split(KSEP).slice(0, -1).join(KSEP); if (!B._kids.has(pk)) B._kids.set(pk, []); B._kids.get(pk).push(x.key); } }
+  return B._kids.get(key) || [];
+}
+function confState(key, memo) {
+  memo = memo || S._cs || (S._cs = new Map()); if (memo.has(key)) return memo.get(key);
+  const p = proj(), e = p && p.conf && p.conf[key], ks = confKids(key).map(k => confState(k, memo));
+  let s = 'off';
+  if (e && e.sig !== confSig(key)) s = 'chg';
+  else if (ks.includes('chg')) s = 'chg';
+  else if (e && ks.every(k => k === 'on')) s = 'on';
+  else if (e || ks.some(k => k !== 'off')) s = 'part';
+  memo.set(key, s); return s;
+}
+function confBox(key) { const s = confState(key); return `<span class="cbk ${s}" data-ck="${esc(key)}" title="${s === 'on' ? 'Conferido' + confWho(key) + ' — toque para desmarcar' : s === 'chg' ? 'Mudou depois de conferido — toque para conferir de novo' : 'Marcar como conferido (manual)'}">${s === 'on' ? '✓' : s === 'part' ? '–' : s === 'chg' ? '!' : ''}</span>`; }
+function confWho(key) { const p = proj(), e = p && p.conf && p.conf[key]; return e ? ` por ${e.by || '—'} em ${dmy(e.at)}` : ''; }
+function confTop() { const B = S.built; if (!B) return { ok: 0, n: 0, chg: false }; const tops = B.tops.map(t => t.key); const st = tops.map(k => confState(k)); return { ok: st.filter(s => s === 'on').length, n: tops.length, chg: st.includes('chg') }; }
+async function confToggle(key) {
+  const s = confState(key), p = Object.assign({}, proj()); p.conf = Object.assign({}, p.conf || {});
+  const all = [key]; for (let i = 0; i < all.length; i++) all.push(...confKids(all[i]));
+  if (s === 'on') { all.forEach(k => delete p.conf[k]); const parts = key.split(KSEP); for (let i = parts.length - 1; i > 0; i--) delete p.conf[parts.slice(0, i).join(KSEP)]; }
+  else { const by = RLAuth.me() ? RLAuth.me().n : '', at = nowIso(); all.forEach(k => p.conf[k] = { by, at, sig: confSig(k) }); }
+  S._cs = null; await saveProj(p, [{ pid: p.id, action: 'CONFERIDO', details: `${s === 'on' ? 'desmarcado' : 'marcado'}: ${key.split(KSEP).join(' / ')}` }]); render();
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-ck]'); if (!b || !b.closest('#tb')) return; e.preventDefault(); e.stopPropagation(); confToggle(b.dataset.ck); }, true);
+
+/* conferido no cartão da tela inicial */
+function confHome(p) {
+  if (!p.conf || !Object.keys(p.conf).length) return '';
+  const B = buildFor(p), tops = B.tops.map(t => t.key); if (!tops.length) return '';
+  const rs = S.budget.filter(r => r.pid === p.id && !r.del);
+  const sig = key => { let h = 5381; const L = rs.filter(r => { const k = keyOfPath(pathOf(r)); return k === key || k.startsWith(key + KSEP); }).sort((a, b) => a.id - b.id); for (const r of L) { const t = `${r.id}|${r.code}|${r.bank}|${r.qty}|${r.excl ? 1 : 0}|${keyOfPath(pathOf(r))};`; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; } return L.length + ':' + (h >>> 0).toString(36); };
+  let ok = 0, chg = false; for (const k of tops) { const e = p.conf[k]; if (e) { if (e.sig === sig(k)) ok++; else chg = true; } }
+  return ok === tops.length ? `<span class="tag ok" style="margin:6px 0 0 4px">✓ Conferido</span>` : `<span class="tag g" style="margin:6px 0 0 4px">Conferido ${ok} de ${tops.length}${chg ? ' · mudou' : ''}</span>`;
+}

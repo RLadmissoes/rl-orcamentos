@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.8';
+const APP_VERSION = '1.0.9';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -132,7 +132,7 @@ function renderHome() {
   $('#homeCards').innerHTML = S.projects.slice().sort((a, b) => b.id - a.id).filter(p => !hq || nrm(p.name + ' ' + (p.obra || '') + ' ' + (p.local || '')).includes(hq)).map(p => {
     const s = projStats(p);
     return `<div class="card" data-pid="${p.id}"><button class="iconbtn cmenu" data-pm="${p.id}" title="Opções">⋯</button><div class="t">${esc(p.name)}</div><div class="muted">${s.itens} itens · ${esc(p.ref || ('BDI ' + brl(p.bdi) + '%'))}</div><div class="v">R$ ${brl(s.total)}</div>
-      ${s.pend ? `<span class="tag w" style="margin-top:6px">${ic('alert')}${s.pend} pendências</span>` : `<span class="tag ok" style="margin-top:6px">${ic('check')}Sem pendências</span>`}</div>`;
+      ${s.pend ? `<span class="tag w" style="margin-top:6px">${ic('alert')}${s.pend} pendências</span>` : `<span class="tag ok" style="margin-top:6px">${ic('check')}Sem pendências</span>`}${confHome(p)}</div>`;
   }).join('') + `<div class="card" data-act="openImport" style="border-style:dashed;display:flex;align-items:center;justify-content:center;gap:8px;color:#005A8A;font-weight:600;min-height:110px">${ic('plus')}Importar orçamento ou lista</div>`;
   $$('#homeCards [data-pid]').forEach(c => c.onclick = e => { const m = e.target.closest('[data-pm]'); if (m) { e.stopPropagation(); projMenu(+m.dataset.pm, m); return; } go('orc', +c.dataset.pid); });
 }
@@ -244,6 +244,7 @@ function renderHeader(B) {
   $('#kTotL').textContent = S.foco.size ? 'Total do foco' : 'Total';
   $('#kTotal').innerHTML = 'R$ ' + brl(tf) + (S.foco.size ? ` <span class="sub">de R$ ${brl(B.total)}</span>` : '');
   const pend = c.sem + c.rev;
+  { const cf = confTop(), kb = $('#kConfBox'); if (kb) { kb.classList.toggle('ck', cf.n > 0 && cf.ok === cf.n); kb.classList.toggle('chg', cf.chg); $('#kConf').textContent = cf.n && cf.ok === cf.n ? '✓ Orçamento conferido' : `${cf.ok} de ${cf.n}${cf.chg ? ' · mudou' : ''}`; } }
   $('#kCusto').textContent = c.custo; $('#kCustoBox').style.display = c.custo && !S.hideCusto ? '' : 'none';
   $('#kItens').textContent = (c.all - c.excl).toLocaleString('pt-BR'); $('#kPend').textContent = pend; $('#kPendBox').style.display = pend ? '' : 'none';
   const al = S.alerts || []; $('#kVer').textContent = al.length; $('#kVerBox').style.display = al.length ? '' : 'none';
@@ -265,7 +266,7 @@ function renderHeader(B) {
 }
 function render() {
   const p = proj(); if (!p) return; S.gStats = null;
-  const B = S.built = S.eng.build(projRows(), p.bdi, p.gord, p.egroups);
+  const B = S.built = S.eng.build(projRows(), p.bdi, p.gord, p.egroups); S._cs = null;
   S.alerts = RLVerify.verify(proj(), B, S.eng, RLMatch.warnings); S.alertBy = new Map(); for (const a of S.alerts) { if (!S.alertBy.has(a.rid)) S.alertBy.set(a.rid, []); S.alertBy.get(a.rid).push(a); }
   renderHeader(B); drawHead();
   const filtering = S.filt !== 'all' || !!S.q;
@@ -284,11 +285,12 @@ function render() {
       const open = !S.closed.has(x.key) && (x.depth < S.lvl || showItems);
       const target = S.dMode === 'search' && !S.sTarget && S.sGroup === x.key;
       const gh = locHit('g:' + x.key), gc = gh && locCur('g:' + x.key);
-      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''} ${gh ? 'hit' : ''} ${gc ? 'cur' : ''}" data-g="${esc(x.key)}">${tdRow({ n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}`, d: `${gh ? locMk(esc(x.d)) : esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${gBadges(x)}`, tot: brl(x.total), peso: pct(x.total, tot), mem: groupMemoCell(x.key) }, { tot: 'r sub-total' })}</tr>`);
+      out.push(`<tr class="row g${Math.min(x.depth, 6)} ${target ? 'target' : ''} ${gh ? 'hit' : ''} ${gc ? 'cur' : ''}" data-g="${esc(x.key)}">${tdRow({ n: `<span class="ind" style="width:${(x.depth - 1) * 9}px"></span><span class="tg ${open ? '' : 'closed'}">${ic('chev')}</span>${x.n}`, d: `${confBox(x.key)}${gh ? locMk(esc(x.d)) : esc(x.d)} <span class="gm" data-gm title="Opções da etapa">⋯</span> ${gBadges(x)}`, tot: brl(x.total), peso: pct(x.total, tot), mem: groupMemoCell(x.key) }, { tot: 'r sub-total' })}</tr>`);
       if (!open) hideUnder = x.key;
       continue;
     }
-    if (!showItems || !passes(x)) continue;
+    /* 1.0.9: o item aparece quando a etapa dele está aberta no nível escolhido (antes só aparecia em “Tudo” se o orçamento tivesse etapas mais fundas noutro lugar) */
+    if (!(showItems || x.depth <= S.lvl) || !passes(x)) continue;
     const r = x.r, pend = isPend(x.status), ok = x.status === STATUS.OK, peso = tot ? x.tot / tot * 100 : 0;
     const ra = S.alertBy && S.alertBy.get(r.id), zero = !(+r.qty > 0);
     const yel = RLRules.isLong({ c: r.code, b: r.bank });
@@ -415,7 +417,7 @@ $('#tb').addEventListener('click', e => {
   if (S.glp && Date.now() - S.glp < 700) return;
   if (tr.dataset.g) {
     const k = tr.dataset.g;
-    if (S.dMode === 'search' && !S.sTarget) { S.sGroup = k; render(); return; }
+    if (S.dMode === 'search' && !S.sTarget) { S.sGroup = k; S.sAfter = null; render(); return; }
     const g = S.built.index.get(k);
     const showAll = S.lvl >= 99 || S.lvl > S.built.maxDepth, isOpen = t => !S.closed.has(t.key) && (t.depth < S.lvl || showAll);
     if (g && isOpen(g)) S.closed.add(k);
@@ -428,7 +430,7 @@ $('#tb').addEventListener('click', e => {
     render(); return;
   }
   const id = +tr.dataset.id;
-  if (S.dMode === 'search' && !S.sTarget) { const f = findIt(id); if (f) S.sGroup = f.st.key; S.sel = id; render(); return; }
+  if (S.dMode === 'search' && !S.sTarget) { const f = findIt(id); if (f) { S.sGroup = f.st.key; S.sAfter = id; } S.sel = id; render(); return; }
   const q = e.target.closest('[data-q]'); if (q && S.sel === id && !S.selMode && !e.ctrlKey && !e.shiftKey) { editQtyInline(q); return; }
   if (S.selMode || e.ctrlKey || e.metaKey) { S.multi.has(id) ? S.multi.delete(id) : S.multi.add(id); if (S.sel && !S.multi.has(S.sel) && !S.selMode) S.multi.add(S.sel); S.sel = id; }
   else if (e.shiftKey && S.sel) { const v = visibleItemIds(), a = v.indexOf(S.sel), b = v.indexOf(id); v.slice(Math.min(a, b), Math.max(a, b) + 1).forEach(x => S.multi.add(x)); }
@@ -723,7 +725,7 @@ function openSearch(target) {
   $('#drawer').innerHTML = ''; render();
   setTimeout(() => { const i = $('#sIn'); if (i) { i.focus(); i.select(); } }, 30);
 }
-function closeSearch() { S.sJoin = null; S.sSwap = null; S.revBack = false; S.dMode = 'item'; S.sPick = null; if (S.sTarget) S.sel = S.sTarget.id; S.sTarget = null; $('#drawer').innerHTML = ''; render(); }
+function closeSearch() { S.sJoin = null; S.sSwap = null; S.revBack = false; S.sAfter = null; S.dMode = 'item'; S.sPick = null; if (S.sTarget) S.sel = S.sTarget.id; S.sTarget = null; $('#drawer').innerHTML = ''; render(); }
 function groupLabel(key) { const g = S.built && S.built.index.get(key); return g ? `${g.n} ${g.d}` : ''; }
 function searchComps(q, bank, limit = 80, ex, ctx) {
   if (!String(q || '').trim()) return { res: [], cS: 0, cP: 0, words: [], pct: new Map() };
@@ -742,10 +744,11 @@ function searchComps(q, bank, limit = 80, ex, ctx) {
 }
 const sCtx = () => S.sTarget ? ctxOf(S.sTarget) : (S.sGroup || '').split('\u0001').join(' ');
 function hilite(text, words) {
-  let h = esc(text); const ws = words.filter(w => w.length > 2).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, ''));
+  /* 1.0.9: números também (ex.: 90, 25, 150) — inteiros, sem pegar pedaço de outro número */
+  let h = esc(text); const ws = words.filter(w => w.length > 2 || /^\d+([.,]\d+)?$/.test(w)).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, ''));
   if (!ws.length) return h;
   const base = RLSearch.nrm(h); const marks = [];
-  for (const w of ws) { const re = new RegExp('\\b' + w, 'g'); let m; while ((m = re.exec(base))) marks.push([m.index, m.index + w.length]); }
+  for (const w of ws) { const re = new RegExp(/^\d/.test(w) ? '(?<![\\d,.])' + w + '(?![\\d])' : '\\b' + w, 'g'); let m; while ((m = re.exec(base))) marks.push([m.index, m.index + w.length]); }
   marks.sort((a, b) => b[0] - a[0]); for (const [a, b] of marks) h = h.slice(0, a) + '<b>' + h.slice(a, b) + '</b>' + h.slice(b);
   return h;
 }
@@ -760,13 +763,13 @@ function renderSearch(dw) {
     i.oninput = () => { clearTimeout(tm); tm = setTimeout(() => { S.sQ = i.value; S.sEx = new Set(); S.sIdx = 0; S.sPick = null; drawSearch(); }, 150); };
     i.onkeydown = e => { const res = searchComps(S.sQ, S.sF, 80, S.sEx, sCtx()).res; if (e.key === 'ArrowDown') { S.sIdx = Math.min(S.sIdx + 1, res.length - 1); drawSearch(); e.preventDefault(); } if (e.key === 'ArrowUp') { S.sIdx = Math.max(S.sIdx - 1, 0); drawSearch(); e.preventDefault(); } if (e.key === 'Enter' && res[S.sIdx]) choose(res[S.sIdx].id); if (e.key === 'Escape') { closeSearch(); e.stopPropagation(); } };
   } else { const w = $('#dWide'); if (w) w.outerHTML = wideBtn(); }
-  $('#sMode').innerHTML = S.sSwap ? `${ic('link')}Trocar a composição de ${S.sSwap.length} item(ns) — toque na nova composição` : S.sJoin ? `${ic('link')}Juntar ${S.sJoin.length} itens numa composição — toque na composição` : S.sTarget ? `${ic('link')}Vincular ao item: “${esc((S.sTarget.odesc || S.sTarget.d).slice(0, 70))}” (${esc(S.sTarget.u)})` : `${ic('plus')}Inserir em&nbsp;<b>${esc(groupLabel(S.sGroup))}</b>`;
+  $('#sMode').innerHTML = S.sSwap ? `${ic('link')}Trocar a composição de ${S.sSwap.length} item(ns) — toque na nova composição` : S.sJoin ? `${ic('link')}Juntar ${S.sJoin.length} itens numa composição — toque na composição` : S.sTarget ? `${ic('link')}Vincular ao item: “${esc((S.sTarget.odesc || S.sTarget.d).slice(0, 70))}” (${esc(S.sTarget.u)})` : S.sAfter && row(S.sAfter) ? `${ic('plus')}Inserir abaixo de&nbsp;<b>${esc((findIt(S.sAfter) || { it: { n: '' } }).it.n)}</b>&nbsp;— ${esc(String(row(S.sAfter).d).slice(0, 50))}… · ${esc(groupLabel(S.sGroup))}` : `${ic('plus')}Inserir em&nbsp;<b>${esc(groupLabel(S.sGroup))}</b>`;
   $('#sFoot').textContent = S.sTarget || S.sJoin || S.sSwap ? '' : 'Para mudar o destino, toque numa subetapa ou num item da tabela.';
   drawSearch();
 }
 function drawSearch() {
   const { res, cS, cP, cC, words, measures, pct } = searchComps(S.sQ, S.sF, 80, S.sEx, sCtx());
-  const allW = S.sQ.trim() ? RLSearch.consulta(S.sQ, S.eq).words : [];
+  const allW = S.sQ.trim() ? RLSearch.consulta(S.sQ, S.eq).words.concat(S.sQ.match(/\d+(?:[.,]\d+)?/g) || []) : [];
   $('#sChips').innerHTML = (allW.length ? `<div class="wchips" data-wc>${allW.map(w => `<span class="${S.sEx.has(w) ? 'off' : ''}" data-w="${esc(w)}" title="${S.sEx.has(w) ? 'Tocar para usar de novo' : 'Tocar para tirar da busca'}">${esc(RLSearch.label(w))}${S.sEx.has(w) ? '' : ' ✕'}</span>`).join('')}</div>` : '') + `<div class="minichips" data-sf><span data-v="all" class="${S.sF === 'all' ? 'on' : ''}">Todas <b>${cS + cP + (cC || 0)}</b></span><span data-v="SINAPI" class="${S.sF === 'SINAPI' ? 'on' : ''}">${ic('db', 'width:12px;height:12px')}SINAPI <b>${cS}</b></span><span data-v="PRÓPRIO" class="${S.sF === 'PRÓPRIO' ? 'on' : ''}">${ic('bld', 'width:12px;height:12px')}Própria <b>${cP}</b></span><span data-v="COTAÇÃO" class="${S.sF === 'COTAÇÃO' ? 'on' : ''}">${ic('tagc', 'width:12px;height:12px')}Cotação <b>${cC || 0}</b></span></div>`;
   const tU = S.sTarget ? unitkey(S.sTarget.u) : null;
   $('#sList').innerHTML = res.map((c, i) => {
@@ -791,11 +794,15 @@ async function insertPick() {
   const comp = S.eng.comps.get(S.sPick), n = parseNum($('#qIn').value); if (isNaN(n) || n <= 0) return toast('Informe a quantidade.');
   const grp = S.sGroup.split('\u0001'), disc = grp[0], sub = grp[grp.length - 1];
   const sibs = S.built.flat.filter(x => x.kind === 'i' && x.parent === S.sGroup);
-  const maxOrd = sibs.length ? Math.max(...sibs.map(x => +x.r.ord || 0)) : 0;
+  let maxOrd = sibs.length ? Math.max(...sibs.map(x => +x.r.ord || 0)) : 0, ordFix = [];
+  /* 1.0.9: inserir logo abaixo do item escolhido (botão direito › Inserir…) */
+  const ai = S.sAfter ? sibs.findIndex(x => x.r.id === S.sAfter) : -1;
+  if (ai >= 0) { sibs.forEach((x, i) => { if (+x.r.ord !== (i + 1) * 10) { const nr = snap(row(x.r.id)); nr.ord = (i + 1) * 10; ordFix.push(nr); } }); maxOrd = (ai + 1) * 10 + 4; }
   const id = Math.max(900000000, ...S.budget.map(r => r.id)) + 1;
   const r = { id, pid: S.pid, disc, sub, grp, code: comp.c, bank: comp.b, d: comp.d, u: comp.u, qty: n, oqty: n, odesc: comp.d, src: 'Inserido no tablet', excl: false, reason: 'Inserido manualmente', warn: '', up: 0, ord: maxOrd + 1, fround: proj().src === 'orcafascio' || undefined, obs: '', ed: false, del: false, novo: true };
   pushUndo('inserir', [Object.assign({}, r, { del: true })]);
-  await commit([r], [L(r, 'INSERÇÃO', `${comp.c} · ${qfmt(n)} ${comp.u}`)]); S.sPick = null; render();
+  if (ai >= 0) { r.ord = maxOrd + 1; S.sAfter = id; }
+  await commit(ordFix.concat([r]), [L(r, 'INSERÇÃO', `${comp.c} · ${qfmt(n)} ${comp.u}`)]); S.sPick = null; render();
   const tr = document.querySelector(`#tb tr[data-id="${id}"]`); if (tr) { tr.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); tr.querySelectorAll('td').forEach(td => { td.style.transition = 'background 1.2s'; td.style.background = '#FCE3B8'; setTimeout(() => td.style.background = '', 900); }); }
   toast(`Inserido em ${groupLabel(S.sGroup)}: ${comp.c} · ${qfmt(n)} ${comp.u}`, 'Desfazer', async () => { const x = row(id); if (x) { const nr = snap(x); nr.del = true; await commit([nr], [L(x, 'EXCLUSÃO', 'inserção desfeita')]); render(); } });
   const si = $('#sIn'); if (si) { si.focus(); si.select(); }

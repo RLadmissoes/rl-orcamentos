@@ -1,6 +1,6 @@
 /* RL Orçamentos — service worker: guarda o APLICATIVO para uso offline.
    Os DADOS ficam no IndexedDB e nunca são tocados aqui. */
-const VERSION = 'rl-orc-1.0.8';
+const VERSION = 'rl-orc-1.0.9';
 const FILES = ['./', 'index.html', 'acesso.js', 'auth.js', 'app.css', 'engine.js', 'match.js', 'search.js', 'verify.js', 'rules.js', 'app2.js', 'app3.js', 'app4.js', 'xlsx.js', 'importers.js', 'store.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', e => { e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES))); });
 self.addEventListener('activate', e => {

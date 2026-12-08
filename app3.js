@@ -57,7 +57,7 @@ function measureItemCol() {
 function drawHead() {
   measureItemCol();
   const ks = visKeys(), th = $('#thr'); if (!th) return;
-  th.innerHTML = ks.map(k => { const c = COLBY[k]; return `<th class="${c.r ? 'r' : ''}" data-ck="${k}">${c.t}${k === 'd' ? '' : `<span class="rz" data-rz="${k}" title="Arraste para mudar a largura · toque duplo volta ao padrão"></span>`}</th>`; }).join('');
+  th.innerHTML = ks.map(k => { const c = COLBY[k]; return `<th class="${c.r ? 'r' : ''}" data-ck="${k}">${c.t}${`<span class="rz" data-rz="${k}" title="Arraste para mudar a largura · toque duplo volta ao padrão"></span>`}</th>`; }).join('');
   const n = $('#colN'); if (n) n.textContent = `${ks.length}/${COLS.length}`;
   fitCols();
 }
@@ -73,6 +73,8 @@ function fitCols() {
   }
   const dMin = avail < 760 ? 160 : COLBY.d.min, sum = () => others.reduce((a, k) => a + w[k], 0);
   let rest = avail - sum();
+  /* 1.0.9: Descrição com largura escolhida — as outras não encolhem; se passar da tela, rola para o lado */
+  if (+cfg.w.d) { w.d = Math.max(dMin, +cfg.w.d); cg.innerHTML = ks.map(k => `<col style="width:${w[k]}px">`).join(''); cg.parentElement.style.width = (sum() + w.d) + 'px'; S.colW = w; return; }
   if (rest < dMin) { /* encolhe as outras (até o mínimo de cada uma) antes de rolar para o lado */
     const need = dMin - rest, slack = others.reduce((a, k) => a + (w[k] - COLBY[k].min), 0);
     if (slack > 0) others.forEach(k => { w[k] = Math.round(w[k] - Math.min(1, need / slack) * (w[k] - COLBY[k].min)); });
@@ -90,12 +92,13 @@ function colPop(btn) {
     const v = new Set(visKeys());
     p.innerHTML = `<div class="ph">Mostrar colunas <span class="muted">· ${colMode() === 'p' ? 'tablet em pé' : 'tela deitada'}, neste aparelho</span></div>` +
       COLS.map(c => `<label class="${c.fix ? 'fix' : ''}"><input type="checkbox" data-c="${c.k}" ${v.has(c.k) ? 'checked' : ''} ${c.fix ? 'disabled' : ''}> ${c.t}</label>`).join('') +
+      `<label style="margin-top:6px;border-top:1px solid #DCE1E4;padding-top:8px"><input type="checkbox" data-full ${S.fullDesc ? 'checked' : ''}> Descrição inteira (sem cortar)</label>` +
       `<div class="ph" style="margin-top:6px">Arrumações prontas</div><div class="pre">${Object.keys(PRESETS).map(n => `<button data-p="${n}">${n}</button>`).join('')}</div>
-      <div class="muted" style="font-size:11.5px;margin-top:6px">Largura: arraste a borda do título da coluna (toque duplo = padrão). A Descrição ocupa o espaço que sobrar.</div>`;
+      <div class="muted" style="font-size:11.5px;margin-top:6px">Largura: arraste a borda do título da coluna (toque duplo = padrão). A Descrição ocupa o espaço que sobrar; arrastando a borda dela, fica com a largura que você escolher (toque duplo volta a ocupar o que sobra).</div>`;
   };
   draw();
   const r = btn.getBoundingClientRect(); p.style.top = (r.bottom + 6) + 'px'; p.style.left = Math.max(6, Math.min(r.right - 270, innerWidth - 280)) + 'px';
-  p.onchange = e => { const k = e.target.dataset.c; if (!k) return; const v = new Set(visKeys()); e.target.checked ? v.add(k) : v.delete(k); colCfg().vis = ALLK.filter(x => v.has(x)); saveColCfg(); render(); };
+  p.onchange = e => { if (e.target.hasAttribute('data-full')) { S.fullDesc = e.target.checked; try { localStorage.setItem('rl-fulldesc', S.fullDesc ? '1' : ''); } catch (_) {} document.body.classList.toggle('fulldesc', S.fullDesc); return; } const k = e.target.dataset.c; if (!k) return; const v = new Set(visKeys()); e.target.checked ? v.add(k) : v.delete(k); colCfg().vis = ALLK.filter(x => v.has(x)); saveColCfg(); render(); };
   p.onclick = e => { const n = e.target.closest('[data-p]'); if (!n) return; const pre = PRESETS[n.dataset.p], c = colCfg(); if (!pre) { c.vis = null; c.w = {}; } else c.vis = pre.slice(); saveColCfg(); render(); draw(); };
   setTimeout(() => document.addEventListener('pointerdown', function out(e) { if (!e.target.closest('#colPop') && !e.target.closest('#colBtn')) { p.remove(); btn.classList.remove('on'); document.removeEventListener('pointerdown', out); } }), 0);
 }
@@ -473,13 +476,13 @@ function remapRefs(rows, idMap) {
   for (const r of rows) if (r.memo && r.memo.f) r.memo.f = r.memo.f.replace(/\[#(\d+)\]/g, (m, id) => idMap.has(+id) ? `[#${idMap.get(+id)}]` : m);
 }
 function remapEtapaData(p, from, to, copy) {
-  for (const f of ['med', 'em']) {
+  for (const f of (copy ? ['med', 'em'] : ['med', 'em', 'conf'])) {
     const o = Object.assign({}, p[f] || {}); let ch = false;
     for (const k of Object.keys(p[f] || {})) if (k === from || k.startsWith(from + KSEP)) { o[remapKey(k, from, to)] = JSON.parse(JSON.stringify(p[f][k])); if (!copy) delete o[k]; ch = true; }
     if (ch) p[f] = o;
   }
 }
-function dropEtapaData(p, key) { for (const f of ['med', 'em']) { if (!p[f]) continue; const o = Object.assign({}, p[f]); for (const k of Object.keys(o)) if (k === key || k.startsWith(key + KSEP)) delete o[k]; p[f] = o; } }
+function dropEtapaData(p, key) { for (const f of ['med', 'em', 'conf']) { if (!p[f]) continue; const o = Object.assign({}, p[f]); for (const k of Object.keys(o)) if (k === key || k.startsWith(key + KSEP)) delete o[k]; p[f] = o; } }
 
 /* =====================================================================
    MODELOS DE MEMORIAL (guardados neste aparelho, valem para todos os orçamentos)
@@ -907,3 +910,7 @@ async function doSwap(ids, comp) {
   toast(`${rows.length} item(ns) trocado(s) para ${comp.c}${tops.size > 1 ? ` em ${tops.size} etapas` : ''} — cada um no seu lugar, mesma quantidade.`, 'Desfazer', () => doUndo());
 }
 $('#bSwap').onclick = swapStart;
+
+/* 1.0.9 — descrição inteira, sem o corte em 2 linhas (por aparelho) */
+try { S.fullDesc = localStorage.getItem('rl-fulldesc') === '1'; } catch (_) { S.fullDesc = false; }
+document.body.classList.toggle('fulldesc', !!S.fullDesc);
