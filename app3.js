@@ -74,7 +74,7 @@ function fitCols() {
   const dMin = avail < 760 ? 160 : COLBY.d.min, sum = () => others.reduce((a, k) => a + w[k], 0);
   let rest = avail - sum();
   /* 1.0.9: Descrição com largura escolhida — as outras não encolhem; se passar da tela, rola para o lado */
-  if (+cfg.w.d) { w.d = Math.max(dMin, +cfg.w.d); cg.innerHTML = ks.map(k => `<col style="width:${w[k]}px">`).join(''); cg.parentElement.style.width = (sum() + w.d) + 'px'; S.colW = w; return; }
+  if (+cfg.w.d) { w.d = Math.max(dMin, +cfg.w.d, rest); /* 1.0.10: nunca menor que o espaço livre — a tabela sempre volta a encher a tela */ cg.innerHTML = ks.map(k => `<col style="width:${w[k]}px">`).join(''); cg.parentElement.style.width = (sum() + w.d) + 'px'; S.colW = w; return; }
   if (rest < dMin) { /* encolhe as outras (até o mínimo de cada uma) antes de rolar para o lado */
     const need = dMin - rest, slack = others.reduce((a, k) => a + (w[k] - COLBY[k].min), 0);
     if (slack > 0) others.forEach(k => { w[k] = Math.round(w[k] - Math.min(1, need / slack) * (w[k] - COLBY[k].min)); });
@@ -113,8 +113,8 @@ function colPop(btn) {
     drag = { k, x: e.clientX, w: (S.colW && S.colW[k]) || COLBY[k].w }; z.classList.add('act'); try { z.setPointerCapture(e.pointerId); } catch (_) {}
     document.body.classList.add('dragging');
   }, true);
-  document.addEventListener('pointermove', e => { if (!drag) return; colCfg().w[drag.k] = Math.max(COLBY[drag.k].min, Math.round(drag.w + e.clientX - drag.x)); fitCols(); });
-  const end = () => { if (!drag) return; const c = colCfg(); if (S.colW && S.colW[drag.k]) c.w[drag.k] = S.colW[drag.k]; saveColCfg(); drag = null; document.body.classList.remove('dragging'); $$('#thr .rz.act').forEach(x => x.classList.remove('act')); };
+  document.addEventListener('pointermove', e => { if (!drag) return; if (Math.abs(e.clientX - drag.x) < 4 && !drag.moved) return; drag.moved = true; colCfg().w[drag.k] = Math.max(COLBY[drag.k].min, Math.round(drag.w + e.clientX - drag.x)); fitCols(); });
+  const end = () => { if (!drag) return; const c = colCfg(); if (drag.moved) { if (S.colW && S.colW[drag.k]) c.w[drag.k] = S.colW[drag.k]; saveColCfg(); } /* 1.0.10: só um toque na borda não grava largura */ drag = null; document.body.classList.remove('dragging'); $$('#thr .rz.act').forEach(x => x.classList.remove('act')); };
   document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
   let mode = colMode();
   const refit = () => { if (S.page !== 'orc') return; if (colMode() !== mode) { mode = colMode(); S.colCfg = null; render(); return; } fitCols(); };
@@ -594,8 +594,9 @@ function applyModel(x, key) {
       p.med = Object.assign({}, p.med, { [nk]: meds.map(d => ({ n: d.n, v: d.v, u: d.u })) });
       p.gord = Object.assign({}, p.gord); p.gord[nk] = 1e9; subs.forEach((s, i) => { if (s) p.gord[keyOfPath(basePath.concat([s]))] = (i + 1) * 10; });
       S.projects[S.projects.findIndex(y => y.id === p.id)] = p;
+      revealPath(ancestors(key).concat([key]), 99);
       await commit(rows, [{ pid: p.id, action: 'MODELO', details: `${x.name} aplicado em ${groupLabel(key)} · ${rows.length} itens` }], { projects: [p] });
-      S.closed.delete(key); S.lvl = 99; busy(false); render();
+      busy(false); render();
       const miss = rows.filter(r => !r.code).length;
       toast(`Subetapa “${name}” criada com ${rows.length} itens${miss ? ` · ${miss} sem vínculo para conferir` : ''}.`, null, null, 9000);
       const tr = document.querySelector(`#tb tr[data-id="${rows[0].id}"]`); tr && tr.scrollIntoView({ block: 'center' });
@@ -706,7 +707,7 @@ function locGo() {
     const it = S.built.index.get(h.id); if (!it) return;
     if (S.foco.size && !S.foco.has(topKey(it.parent))) { S.foco.add(topKey(it.parent)); saveFoco(); }
     if (!passes(it)) { S.filt = 'all'; S.q = ''; $('#flt').value = ''; }
-    ancestors(it.parent).concat([it.parent]).forEach(k => S.closed.delete(k)); if (S.lvl < 99) S.lvl = 99;
+    revealItem(it);
     S.sel = h.id; S.multi.clear(); if (S.dMode !== 'search') S.dMode = 'item';
     render(); locList();
     const tr = document.querySelector(`#tb tr[data-id="${h.id}"]`); tr && tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
@@ -714,7 +715,7 @@ function locGo() {
     const g = S.built.index.get(h.g); if (!g) return;
     if (S.foco.size && !S.foco.has(topKey(h.g))) { S.foco.add(topKey(h.g)); saveFoco(); }
     S.filt = 'all'; S.q = ''; $('#flt').value = '';
-    ancestors(h.g).forEach(k => S.closed.delete(k)); if (S.lvl < g.depth) S.lvl = g.depth;
+    revealPath(ancestors(h.g), g.depth);
     render(); locList();
     const tr = [...$$('#tb tr[data-g]')].find(t => t.dataset.g === h.g); tr && tr.scrollIntoView({ block: 'center', behavior: 'smooth' });
   }

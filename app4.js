@@ -342,7 +342,7 @@ $('#pg-rev').addEventListener('click', async e => {
 });
 function revGo(id) {
   go('orc'); S.dMode = 'item'; S.sel = id; const it = S.built && S.built.index.get(id);
-  if (it) { ancestors(it.parent).concat([it.parent]).forEach(k => S.closed.delete(k)); if (S.lvl < 99) S.lvl = 99; if (S.foco.size && !S.foco.has(topKey(it.parent))) S.foco.add(topKey(it.parent)); }
+  if (it) { revealItem(it); if (S.foco.size && !S.foco.has(topKey(it.parent))) S.foco.add(topKey(it.parent)); }
   S.filt = 'all'; render(); const tr = document.querySelector(`#tb tr[data-id="${id}"]`); tr && tr.scrollIntoView({ block: 'center' });
 }
 async function revXls() {

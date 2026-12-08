@@ -15,6 +15,8 @@ async function initRules() {
   /* 1.0.6: regras novas da Climatização entram uma vez nas regras já salvas */
   S.rules.seeded = S.rules.seeded || [];
   if (!S.rules.seeded.includes('cli')) { if (!S.rules.disc.some(d => d.id === 'cli')) S.rules.disc.push(RR.CLI()); S.rules.seeded.push('cli'); if (r && r.v) { try { await S.store.setMeta('rules', S.rules); } catch (_) {} } }
+  /* 1.0.10: exaustão e renovação de ar entram nos vínculos fixos da Climatização (só os que ainda não existem; o que você editou fica como está) */
+  if (!S.rules.seeded.includes('exa')) { const cli = S.rules.disc.find(d => d.id === 'cli'); if (cli) { const have = new Set((cli.fixos || []).map(f => RR.nrm(f.t))); cli.fixos = (cli.fixos || []).concat(RR.EXA().filter(f => !have.has(RR.nrm(f.t)))); } S.rules.seeded.push('exa'); if (r && r.v) { try { await S.store.setMeta('rules', S.rules); } catch (_) {} } }
 }
 async function saveRules() { await S.store.setMeta('rules', S.rules); S.sug3 = {}; }
 function usage() {
@@ -106,7 +108,14 @@ async function impLista() {
       const ids = nextIds(P.M.length); let maxOrd = Math.max(0, ...S.budget.filter(r => r.pid === pid).map(r => +r.ord || 0));
       let g = Math.max(0, ...Object.values(p.gord).map(Number).filter(isFinite));
       const rows = [], sugg = []; let byRule = 0, byMem = 0;
+      /* 1.0.10: importando num orçamento que já existe, o pavimento com outro nome vai para o mesmo lugar (“Térreo” = “TÉRREO”, “1º Pavimento” = “PAV 1”, “Pav. Técnico” = “PAV. TEC”) */
+      const pavMap = new Map(), pavUsed = new Map();
+      if ($('#qDest').value !== 'new') {
+        const seen = [].concat(S.budget.filter(r => r.pid === pid && !r.del).map(r => pathOf(r)), (p.egroups || []));
+        for (const ph of seen) if (ph && ph.length > 1) { const c = pavCanon(ph[1]); if (c) { const k = nrm(ph[0]) + '|' + c; if (!pavMap.has(k)) pavMap.set(k, ph[1]); } }
+      }
       P.M.forEach((m, i) => {
+        if (pavMap.size && m.grp && m.grp.length > 1) { const c = pavCanon(m.grp[1]), ex = c && pavMap.get(nrm(m.grp[0]) + '|' + c); if (ex && ex !== m.grp[1]) { pavUsed.set(m.grp[1], ex); m.grp = [m.grp[0], ex].concat(m.grp.slice(2)); } }
         const path = m.grp; for (let k = 1; k <= path.length; k++) { const key = path.slice(0, k).join(KSEP); if (p.gord[key] == null) p.gord[key] = ++g; }
         const kit = String(m.reason || '').startsWith('Conjunto');
         const r = { id: ids[i], pid, grp: path, disc: path[0], sub: path[path.length - 1], code: m.code || '', bank: m.bank || '', d: m.code ? (m.cd || m.d) : m.d, u: kit ? (m.cu || m.u) : m.u, qty: m.qty, oqty: m.qty,
@@ -120,7 +129,7 @@ async function impLista() {
       await commit(rows, [{ pid, action: 'IMPORTAÇÃO', details: `Lista ${f.name} (${P.mode === 'pav' ? 'por pavimento: ' + P.chosen.join(', ') : 'tudo: aba ' + P.chosen[0]}): ${P.nList} linhas → ${rows.length} itens · ${byRule} por regra · ${byMem} pela memória` }], { projects: [p], sugg });
       S.usage = null; busy(false); impClose(); go('orc', pid); S.lvl = 99; render();
       const pend = rows.filter(r => !r.code && !r.excl).length;
-      toast(`${rows.length} itens no orçamento · ${byRule} por regra · ${byMem} pela memória · ${pend} pendente(s).`, null, null, 12000);
+      toast(`${rows.length} itens no orçamento · ${byRule} por regra · ${byMem} pela memória · ${pend} pendente(s).${pavUsed.size ? ` Pavimentos juntados aos que já existiam: ${[...pavUsed].map(([a, b]) => `“${a}” → “${b}”`).join(' · ')}.` : ''}`, null, null, 12000);
     } catch (err) { busy(false); logErr(err, 'importar lista'); toast('Erro: ' + err.message); }
   };
 }
@@ -582,4 +591,17 @@ async function rulesClick(e) {
   if (a === 'reset') { if (!(await confirmBox('Voltar ao padrão', 'Trocar todas as regras pelas do padrão (incêndio Ribeiro Lopes)? As suas alterações se perdem — exporte antes se quiser guardar.', 'Voltar ao padrão'))) return; S.rules = RR.DEFAULT(); S.rDisc = S.rules.disc[0].id; drawRules(); }
   if (a === 'export') { await saveRules(); const blob = await RLStore.gzipBlob({ app: 'RL Orcamentos', kind: 'regras', exportedAt: nowIso(), rules: S.rules }); const f = new File([blob], `RL-Orcamentos-regras_${stamp()}.rlo`, { type: 'application/octet-stream' }); if (S.dir && await saveToDir(f)) toast('Regras salvas na pasta.'); else { download(f); toast('Regras salvas em Downloads.'); } }
   if (a === 'import') { const [f] = await pickFiles('.rlo,application/octet-stream', false); if (!f) return; try { const d = await RLStore.readFile(f); if (d.kind !== 'regras') return toast('Este arquivo não é de regras.'); if (!(await confirmBox('Importar regras', 'Substituir as regras deste aparelho pelas do arquivo? Orçamentos não mudam.', 'Importar'))) return; S.rules = d.rules; S.rDisc = (S.rules.disc[0] || {}).id; await saveRules(); drawRules(); toast('Regras importadas.'); } catch (err) { toast('Não consegui ler: ' + err.message); } }
+}
+
+/* 1.0.10: nome “canônico” do pavimento, para juntar nomes diferentes do mesmo pavimento */
+function pavCanon(name) {
+  const n = nrm(name).replace(/[º°ª.]/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/\bterreo\b/.test(n)) return 'T';
+  if (/\btec(nico)?\b/.test(n)) return 'TEC';
+  if (/\bcobertura\b/.test(n)) return 'COB';
+  if (/\bsubsolo\b/.test(n)) { const d = n.match(/\d+/); return 'SS' + (d ? +d[0] : 1); }
+  const ord = { primeiro: 1, segundo: 2, terceiro: 3, quarto: 4, quinto: 5, sexto: 6 };
+  for (const [w, v] of Object.entries(ord)) if (new RegExp('\\b' + w + '\\b').test(n)) return 'P' + v;
+  if (/\b(pav|pavimento|andar)\b/.test(n)) { const d = n.match(/\d+/); if (d) return 'P' + (+d[0]); }
+  return null;
 }

@@ -67,8 +67,20 @@
         F('tubo cobre 1/4', '97327'), F('tubo cobre 3/8', '97328'), F('tubo cobre 1/2', '97329'), F('tubo cobre 5/8', '97330'),
         F('tubo cobre 3/4', 'COMP 67'), F('tubo cobre 7/8', 'COMP 68'), F('tubo cobre 1', 'COMP 1099'), F('tubo cobre 1.1/8', 'COMP 121'),
         F('tubo cobre 1.1/4', 'COMP 120'), F('tubo cobre 1.5/8', 'COMP 123'),
-        F('cabo pp tetrapolar 2.5', 'COMP 2050'), F('cabo pp tetrapolar 4.0', 'COMP 2051')]
+        F('cabo pp tetrapolar 2.5', 'COMP 2050'), F('cabo pp tetrapolar 4.0', 'COMP 2051')].concat(EXA())
     };
+  }
+  /* 1.0.10 — Exaustão e renovação de ar (lista LISTA-CLI-EXA-FEC): dutos aluminizados, grelhas, difusores, exaustores.
+     Insuflador Maxx Ion e Filbox Red ficam separados e sem vínculo fixo (não há composição COMP equivalente); Exaustor Maxx 150 e DF2 8" também. */
+  function EXA() {
+    const F = (t, comp, obs) => ({ id: uid('f'), on: true, t, comp, obs: obs || '', exa: true });
+    return [
+      F('duto aluminizado 4', 'COMP 54'), F('duto aluminizado 5', 'COMP 583'), F('duto aluminizado 6', 'COMP 1241'), F('duto aluminizado 8', 'COMP 57'),
+      F('duto aluminizado 10', 'COMP 115'), F('duto aluminizado 12', 'COMP 116'), F('duto aluminizado 14', 'COMP 780'), F('duto aluminizado 16', 'COMP 943'),
+      F('exaustor sonora 10', 'COMP 1282'), F('exaustor sonora 18', 'COMP 1283'),
+      F('grelha metalica fixa 4', 'COMP 1307'), F('grelha metalica fixa 5', 'COMP 1480'), F('grelha metalica fixa 6', 'COMP 1481'), F('grelha metalica fixa 8', 'COMP 670'),
+      F('grelha metalica fixa 10', 'COMP 671'), F('grelha metalica fixa 12', 'COMP 672'), F('grelha metalica fixa 14', 'COMP 782'),
+      F('df2 difusor 4', 'COMP 1722', 'equivalente: difusor captador DVK 100'), F('df2 difusor 5', 'COMP 1694', 'equivalente: difusor captador DVK 125'), F('df2 difusor 6', 'COMP 1695', 'equivalente: difusor captador DVK 150')];
   }
 
   function discOf(rules, discName) {
@@ -192,6 +204,6 @@
     return out;
   }
 
-  const api = { DEFAULT, CLI, apply, merge, discOf, blocked, isLong, tokens, words, has, list, nrm, uid };
+  const api = { DEFAULT, CLI, EXA, apply, merge, discOf, blocked, isLong, tokens, words, has, list, nrm, uid };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RLRules = api;
 })(typeof self !== 'undefined' ? self : globalThis);

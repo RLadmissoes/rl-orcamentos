@@ -266,7 +266,14 @@
     const isPend = s => s !== 'OK' && s !== 'EXCLUÍDO';
     let pend = 0, totalOut = 0, semOut = 0;
     const total = opts.pend ? B.flat.filter(x => x.kind === 'i' && x.status !== 'EXCLUÍDO').reduce((a, x) => a + (x.status === 'OK' ? x.tot : (x.pb || 0) * (+x.r.qty || 0)), 0) : B.total;
-    for (const x of B.flat) {
+    /* 1.0.10: numeração refeita só com o que sai na planilha (desconsiderados — e pendentes, se não forem junto — não deixam buraco: 5.4.2.1, 5.4.2.2…) */
+    const SEP = '\u0001', out = x => x.status !== 'EXCLUÍDO' && (!isPend(x.status) || opts.pend), live = new Set();
+    for (const x of B.flat) if (x.kind === 'i' && out(x)) { let k = x.parent; while (k && !live.has(k)) { live.add(k); k = k.split(SEP).slice(0, -1).join(SEP); } }
+    const cnt = new Map(), num = new Map(), N = x => { const pk = x.kind === 'g' ? x.key.split(SEP).slice(0, -1).join(SEP) : x.parent, c = (cnt.get(pk) || 0) + 1; cnt.set(pk, c); const pn = num.get(pk); return pn ? pn + '.' + c : String(c); };
+    for (let x of B.flat) {
+      if (x.kind === 'g' && !live.has(x.key)) continue; /* etapa sem nada exportado não sai */
+      if (x.kind === 'g') { num.set(x.key, N(x)); x = Object.assign({}, x, { n: num.get(x.key) }); }
+      else if (out(x)) x = Object.assign({}, x, { n: N(x) });
       if (x.kind === 'g') { const sg = x.depth === 1 ? 3 : 4, sn = x.depth === 1 ? 6 : 7; r({ v: x.n, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: x.d, s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: '', s: sg }, { v: Math.round(x.total * 100) / 100, s: sn }, { v: total ? x.total / total : 0, s: 8 }, ...(M ? [{ v: M(x) || '', s: 10 }] : [])); continue; }
       if (x.status === 'EXCLUÍDO') continue;
       if (isPend(x.status)) { pend++; if (!opts.pend) continue; }

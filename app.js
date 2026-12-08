@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.9';
+const APP_VERSION = '1.0.10';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -456,6 +456,16 @@ $('#kCustoBox').onclick = () => { S.filt = 'custo'; S.lvl = 99; S.closed.clear()
 
 /* ---------- foco em etapas, níveis, filtros ---------- */
 function setSeg() { /* níveis são desenhados em renderHeader */ }
+/* 1.0.10: ao pular para um item/etapa (Localizar, Verificação, Revisão…), abre SÓ o caminho dele — o que estava fechado continua fechado
+   (antes o app subia para “Tudo” e abria todas as etapas) */
+function revealPath(keys, lvl) {
+  const B = S.built; if (!B) return;
+  const showAll = S.lvl >= 99 || S.lvl > B.maxDepth, isOp = t => !S.closed.has(t.key) && (t.depth < S.lvl || showAll);
+  const keep = new Set(B.flat.filter(t => t.kind === 'g' && isOp(t)).map(t => t.key)); keys.forEach(k => k && keep.add(k));
+  if (lvl > S.lvl) S.lvl = lvl;
+  S.closed.clear(); for (const t of B.flat) if (t.kind === 'g' && !keep.has(t.key)) S.closed.add(t.key);
+}
+function revealItem(it) { revealPath(ancestors(it.parent).concat([it.parent]), 99); }
 function saveFoco() { localStorage.setItem('rl-foco-' + S.pid, JSON.stringify([...S.foco])); }
 function focoMenu() {
   const tops = S.built ? S.built.tops : [];
@@ -586,7 +596,7 @@ $('#drawer').addEventListener('click', async e => {
     if (e.target.closest('#vClose')) { S.dMode = 'item'; S.fromVerif = false; S.sel = null; render(); return; }
     if (e.target.closest('#dWide')) { toggleWide(); return; }
     const sh = e.target.closest('.sh'); if (sh) { const s = sh.parentElement; s.classList.toggle('closed'); secState[s.dataset.sec] = s.classList.contains('closed'); return; }
-    const va = e.target.closest('[data-va]'); if (va) { const id = +va.dataset.va; S.dMode = 'item'; S.sel = id; const it = S.built.index.get(id); if (it) { ancestors(it.parent).concat([it.parent]).forEach(k => S.closed.delete(k)); if (S.lvl < 99) S.lvl = 99; if (S.foco.size && !S.foco.has(topKey(it.parent))) S.foco.add(topKey(it.parent)); } S.filt = 'all'; render(); const tr = document.querySelector(`#tb tr[data-id="${id}"]`); tr && tr.scrollIntoView({ block: 'center' }); const al = $('#drawer [data-sec="alerts"]'); al && al.scrollIntoView({ block: 'start' }); }
+    const va = e.target.closest('[data-va]'); if (va) { const id = +va.dataset.va; S.dMode = 'item'; S.sel = id; const it = S.built.index.get(id); if (it) { revealItem(it); if (S.foco.size && !S.foco.has(topKey(it.parent))) S.foco.add(topKey(it.parent)); } S.filt = 'all'; render(); const tr = document.querySelector(`#tb tr[data-id="${id}"]`); tr && tr.scrollIntoView({ block: 'center' }); const al = $('#drawer [data-sec="alerts"]'); al && al.scrollIntoView({ block: 'start' }); }
     return;
   }
   const r = row(S.sel); if (!r) return; const t = e.target;
