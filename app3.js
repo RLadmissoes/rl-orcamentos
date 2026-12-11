@@ -915,3 +915,45 @@ $('#bSwap').onclick = swapStart;
 /* 1.0.9 — descrição inteira, sem o corte em 2 linhas (por aparelho) */
 try { S.fullDesc = localStorage.getItem('rl-fulldesc') === '1'; } catch (_) { S.fullDesc = false; }
 document.body.classList.toggle('fulldesc', !!S.fullDesc);
+
+/* 1.0.12 — de onde veio o vínculo atual (regra fixa / grupo da disciplina) */
+function ruleOf(r) {
+  const why = String(r.reason || ''); if (!why.startsWith('Regra:')) return null;
+  const top = (pathOf(r) || [])[0] || r.disc || '', D = RR.discOf(S.rules, top); if (!D) return null;
+  const tok = new Set(RR.tokens(r.odesc || r.d)), same = code => { const c = S.eng.comp(code, r.bank) || S.eng.comp(code, 'PRÓPRIO') || S.eng.comp(code, 'SINAPI'); return c ? c.c === r.code : RR.nrm(code) === RR.nrm(r.code); };
+  if (why === 'Regra: vínculo fixo') {
+    const f = (D.fixos || []).filter(f => f.on !== false && RR.has(tok, RR.words(f.t)) && same(f.comp)).sort((a, b) => RR.words(b.t).length - RR.words(a.t).length)[0];
+    return f ? { D, f, kind: 'vínculo fixo', label: f.t, old: f.comp } : null;
+  }
+  const nome = why.slice(7).trim(), G = (D.grupos || []).find(g => g.nome === nome && same(g.comp));
+  return G ? { D, f: G, kind: 'grupo', label: G.nome, old: G.comp } : null;
+}
+/* janela ao trocar a composição de um item já vinculado */
+function relinkDlg(r, comp, cands, rule, canMem, remember) {
+  return new Promise(res => {
+    const myDk = memDiscOf(r), by = new Map();
+    const gk = o => { const p = pathOf(o) || []; return (p[0] || '') + (isPluv(p) ? '\u0001P' : ''); };
+    for (const o of cands) { const t = gk(o); if (!by.has(t)) by.set(t, []); by.get(t).push(o); }
+    const myG = gk(r), tops = [...by.keys()].sort((a, b) => (b === myG) - (a === myG));
+    const nOf = o => (S.built.index.get(o.id) || {}).n || '', oc = S.eng.comp(r.code, r.bank);
+    const orig = rule ? `<span class="tag lk">regra</span> ${rule.kind} da <b>${esc(rule.D.nome)}</b>` : /previamente aprovada/i.test(r.reason || '') ? '<span class="tag ok">memória</span> vinculado antes por você' : esc(r.reason || 'vínculo manual');
+    const m = mx(`Trocar composição — item ${nOf(r)}`, `<div class="muted" style="font-size:12px">Origem do vínculo atual: ${orig}</div>
+      <div class="rlchg"><div class="old"><small>antes</small><b>${esc(r.code)}</b><span>${esc(((oc && oc.d) || r.d).slice(0, 90))}</span></div><span class="ar">→</span><div class="new"><small>depois</small><b>${esc(comp.c)}</b><span>${esc(comp.d.slice(0, 90))}</span></div></div>
+      ${cands.length ? `<div style="font-weight:600;margin-top:10px">Itens iguais que estão em ${esc(r.code)} (${cands.length})</div>
+      ${tops.map((t, gi) => { const same = memDiscOf(by.get(t)[0]) === myDk, pl = t.endsWith('\u0001P'), tk = pl ? t.slice(0, -2) : t; const g = S.built.index.get(tk); return `<div class="iggrp ${same ? '' : 'other'}"><label class="igh"><input type="checkbox" data-igg="${gi}" ${same ? 'checked' : ''}> ${esc(g ? g.n + ' · ' + g.d : tk)}${pl ? ' <span class="tag lk">rede pluvial</span>' : ''} <span class="tag ${same ? 'ok' : 'w'}">${same ? 'mesma disciplina' : 'outra disciplina'}</span><span class="n">${by.get(t).length} item(ns)</span></label>
+        ${by.get(t).map(o => `<label class="igi"><input type="checkbox" data-igi="${o.id}" data-g="${gi}" ${same ? 'checked' : ''}><span>${nOf(o)} · ${esc((pathOf(o) || []).slice(1).join(' › '))} · ${qfmt(o.qty)} ${esc(o.u)}</span></label>`).join('')}</div>`; }).join('')}` : ''}
+      ${canMem ? `<div style="font-weight:600;margin-top:12px">Tornar padrão para as próximas listas</div>
+      <div class="ropts" style="margin-top:2px"><label><input type="radio" name="rlm" value="disc" ${remember !== false ? 'checked' : ''}><span>Só em <b>${esc(myDk)}</b> <span class="muted">— substitui o vínculo aprendido ${esc(r.code)}</span></span></label><label><input type="radio" name="rlm" value="all"><span>Em todas as disciplinas</span></label><label><input type="radio" name="rlm" value="none" ${remember === false ? 'checked' : ''}><span>Não lembrar</span></label></div>` : `<div class="muted" style="font-size:12px;margin-top:10px">Unidade diferente da composição: este vínculo não entra na memória.</div>`}
+      ${rule ? `<div class="rlrule"><b>Este vínculo veio de uma regra.</b> A regra vence a memória, então na próxima lista ela traria ${esc(r.code)} de novo.<div style="margin-top:6px">Regra: <code>${esc(rule.label)}</code> → <code>${esc(rule.old)}</code> <span class="muted">(${esc(rule.D.nome)})</span></div>
+        <div class="ropts" style="margin-top:4px"><label><input type="radio" name="rlr" value="upd" checked><span><b>Atualizar a regra para ${esc(comp.c)}</b></span></label><label><input type="radio" name="rlr" value="open"><span>Abrir a regra para eu editar <span class="muted">(depois de trocar)</span></span></label><label><input type="radio" name="rlr" value="no"><span>Não mexer na regra <span class="muted">— a troca vale só para este orçamento</span></span></label></div></div>` : ''}
+      <div class="row-actions" style="margin-top:12px"><div class="grow"></div><button class="btn" id="rlOne">Só este item</button><button class="btn pri" id="rlOk"></button></div>`, true);
+    let done = false; const fin = v => { if (done) return; done = true; mxClose(); res(v); };
+    const cnt = () => { const n = $$in('[data-igi]:checked', m).length; m.querySelector('#rlOk').textContent = n ? `Trocar este + ${n} marcado(s)` : 'Trocar só este'; };
+    const val = n => (m.querySelector(`input[name="${n}"]:checked`) || {}).value;
+    m.addEventListener('change', e => { const g = e.target.dataset.igg; if (g != null) $$in(`[data-igi][data-g="${g}"]`, m).forEach(c => c.checked = e.target.checked); cnt(); });
+    m.querySelector('#rlOne').onclick = () => fin({ ids: [], mem: 'none', rule: 'no' });
+    m.querySelector('#rlOk').onclick = () => fin({ ids: $$in('[data-igi]:checked', m).map(c => +c.dataset.igi), mem: val('rlm') || 'none', rule: val('rlr') || 'no' });
+    const obs = new MutationObserver(() => { if (!document.body.contains(m)) { obs.disconnect(); fin(null); } }); obs.observe(document.body, { childList: true });
+    cnt();
+  });
+}

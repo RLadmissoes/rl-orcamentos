@@ -31,7 +31,9 @@
   /* ---------- XLSX (leitura) → { abas: [{name, rows:[[valores]]}] } ---------- */
   function colIdx(ref) { let n = 0; for (const ch of ref) { const c = ch.charCodeAt(0); if (c < 65) break; n = n * 26 + (c - 64); } return n - 1; }
   async function readXlsx(file) {
-    const z = readZipDir(new Uint8Array(await file.arrayBuffer()));
+    const z0 = readZipDir(new Uint8Array(await file.arrayBuffer()));
+    /* 1.0.12: o QiBuilder grava as marcações com prefixo (<x:row>, <x:c>); o Excel, sem. Tira o prefixo para ler os dois jeitos */
+    const z = { get: async n => { const t = await z0.get(n); return t == null ? t : t.replace(/<(\/?)[A-Za-z_][\w.-]*:(?=[A-Za-z_])/g, '<$1'); } };
     const wb = await z.get('xl/workbook.xml'); if (!wb) throw new Error('Arquivo não é um Excel (.xlsx) válido.');
     const rels = (await z.get('xl/_rels/workbook.xml.rels')) || '';
     const relMap = {}; rels.replace(/<Relationship\b[^>]*>/g, t => { const id = /Id="([^"]+)"/.exec(t), tg = /Target="([^"]+)"/.exec(t); if (id && tg) relMap[id[1]] = tg[1]; return ''; });

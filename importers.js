@@ -79,8 +79,9 @@
       if (!r || !r.length) continue;
       const a = txt(r[0]), b = txt(r[1]), v = txt(r[2]) || b;
       if (!cur) {
-        if (/^c[oó]digo$/i.test(b) && /descri/i.test(txt(r[2]))) { if (!head.c) return res; cur = { c: codeKey(head.c, 'PRÓPRIO'), b: 'PRÓPRIO', d: head.d || '', u: head.u || '', mp: head.mp || 0, parts: [] }; res.set(cur.c + '\u0001PRÓPRIO', cur); continue; }
-        if (/^c[oó]digo$/i.test(a)) head.c = v; else if (/^descri/i.test(a)) head.d = v; else if (/^unidade$/i.test(a)) head.u = v;
+        if (/^c[oó]digo$/i.test(b) && /descri/i.test(txt(r[2]))) { if (!head.c) return res; cur = { c: codeKey(head.c, 'PRÓPRIO'), b: 'PRÓPRIO', d: head.d || '', u: head.u || '', mp: head.mp || 0, parts: [], c0: head.c0 || '', d0: head.d0 || '' }; /* 1.0.12: texto exato também na avulsa */ res.set(cur.c + '\u0001PRÓPRIO', cur); continue; }
+        const v0 = raw(r[2]) || raw(r[1]);
+        if (/^c[oó]digo$/i.test(a)) { head.c = v; head.c0 = v0; } else if (/^descri/i.test(a)) { head.d = v; head.d0 = v0; } else if (/^unidade$/i.test(a)) head.u = v;
         else if (/sem desonera/i.test(a)) head.mp = num(r[2] != null ? r[2] : r[1]);
         continue;
       }
@@ -256,12 +257,13 @@
     const fmtPct = v => (Math.round(v * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2 }) + '%';
     const r = (...cells) => rows.push(cells);
     const M = typeof opts.memo === 'function' ? opts.memo : null;
-    r({ v: P.obra || P.name, s: 9 }); merges.push(M ? 'A1:K1' : 'A1:J1');
+    const RV = opts.rev ? ' – ' + opts.rev : ''; /* 1.0.12: revisão no título e no cabeçalho */
+    r({ v: (P.obra || P.name) + RV, s: 9 }); merges.push(M ? 'A1:K1' : 'A1:J1');
     if (opts.header) {
       if (P.ref) r({ v: 'REFERÊNCIAS: ' + P.ref, s: 1 });
       r({ v: 'OBRA :', s: 1 }, P.obra || P.name);
       if (P.local) r({ v: 'LOCAL :', s: 1 }, P.local);
-      r({ v: 'ORÇAMENTO :', s: 1 }, 'ORÇAMENTO SINTÉTICO', '', '', P.bdiText || ('BDI: ' + fmtPct(P.bdi)));
+      r({ v: 'ORÇAMENTO :', s: 1 }, 'ORÇAMENTO SINTÉTICO' + RV, '', '', P.bdiText || ('BDI: ' + fmtPct(P.bdi)));
     }
     r({ v: 'Planilha Orçamentária Sintética', s: 1 }); rows.push(null);
     const hdr = rows.length; r(...['Item', 'Código', 'Banco', 'Descrição', 'Und', 'Quant.', 'Valor Unit', 'Valor Unit com BDI', 'Total', 'Peso (%)'].concat(M ? ['Memorial de cálculo'] : []).map(v => ({ v, s: 2 })));

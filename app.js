@@ -1,6 +1,6 @@
 /* RL Orçamentos — TELAS. Usa o MOTOR (engine.js) e os DADOS (store.js). */
 'use strict';
-const APP_VERSION = '1.0.11';
+const APP_VERSION = '1.0.12';
 const { Engine, STATUS, norm, unitkey, mapKey } = RLEngine;
 
 /* ---------- utilidades ---------- */
@@ -127,20 +127,25 @@ $('#navToggle').onclick = () => { const n = $('#nav'); if (matchMedia('(max-widt
 function buildFor(p) { return S.eng.build(S.budget.filter(r => r.pid === p.id), p.bdi, p.gord, p.egroups); }
 function projStats(p) { const b = buildFor(p), c = b.counts; return { total: b.total, pend: c.sem + c.rev, itens: c.all - c.excl, ok: c.ok }; }
 function renderHome() {
-  $('#homeSub').textContent = `${S.projects.length} orçamento(s) neste aparelho · base ${S.info && S.info.counts ? S.info.counts.sinapiRef || '' : ''}`;
+  const heads = S.projects.filter(p => !p.frozen || rqHead(rqRoot(p)) === p);
+  $('#homeSub').textContent = `${heads.length} orçamento(s) neste aparelho · base ${S.info && S.info.counts ? S.info.counts.sinapiRef || '' : ''}`;
   const hq = nrm(($('#hq') && $('#hq').value) || '');
-  $('#homeCards').innerHTML = S.projects.slice().sort((a, b) => b.id - a.id).filter(p => !hq || nrm(p.name + ' ' + (p.obra || '') + ' ' + (p.local || '')).includes(hq)).map(p => {
-    const s = projStats(p);
-    return `<div class="card" data-pid="${p.id}"><button class="iconbtn cmenu" data-pm="${p.id}" title="Opções">⋯</button><div class="t">${esc(p.name)}</div><div class="muted">${s.itens} itens · ${esc(p.ref || ('BDI ' + brl(p.bdi) + '%'))}</div><div class="v">R$ ${brl(s.total)}</div>
-      ${s.pend ? `<span class="tag w" style="margin-top:6px">${ic('alert')}${s.pend} pendências</span>` : `<span class="tag ok" style="margin-top:6px">${ic('check')}Sem pendências</span>`}${confHome(p)}</div>`;
-  }).join('') + `<div class="card" data-act="openImport" style="border-style:dashed;display:flex;align-items:center;justify-content:center;gap:8px;color:#005A8A;font-weight:600;min-height:110px">${ic('plus')}Importar orçamento ou lista</div>`;
-  $$('#homeCards [data-pid]').forEach(c => c.onclick = e => { const m = e.target.closest('[data-pm]'); if (m) { e.stopPropagation(); projMenu(+m.dataset.pm, m); return; } go('orc', +c.dataset.pid); });
+  /* 1.0.12: lista enxuta — uma linha por orçamento, com a revisão atual; tocar abre a escolha da revisão */
+  const list = heads.slice().sort((a, b) => b.id - a.id).filter(p => !hq || nrm(p.name + ' ' + (p.obra || '') + ' ' + (p.local || '')).includes(hq));
+  $('#homeCards').innerHTML = `<div class="hlist">${list.length ? `<div class="hh"><span>Orçamento</span><span>Revisão</span><span>Situação</span><span class="r">Total</span><span></span></div>` : ''}${list.map(p => {
+    const s = projStats(p), root = rqRoot(p), n = rqList(root).length, open = S.hOpen === root;
+    return `<div class="hr ${open ? 'open' : ''}" data-root="${root}" data-pid="${p.id}"><div class="hn"><b>${esc(p.name)}</b><small class="muted">${s.itens} itens · ${esc(p.ref || ('BDI ' + brl(p.bdi) + '%'))}</small></div>
+      <div><span class="tag ${p.frozen ? 'g' : 'ok'}">${esc(rqName(p))}</span> <small class="muted">${p.frozen ? 'entregue' : 'em edição'}${n > 1 ? ` · ${n} revisões` : ''}</small></div>
+      <div>${s.pend ? `<span class="tag w">${ic('alert')}${s.pend} pendências</span>` : `<span class="tag ok">${ic('check')}Sem pendências</span>`}${confHome(p)}</div>
+      <div class="r"><b>R$ ${brl(s.total)}</b></div><div><button class="iconbtn cmenu" data-pm="${p.id}" title="Opções">⋯</button></div></div>${open ? rqPickHtml(root) : ''}`;
+  }).join('')}</div><div class="card" data-act="openImport" style="border-style:dashed;display:flex;align-items:center;justify-content:center;gap:8px;color:#005A8A;font-weight:600;min-height:64px;margin-top:12px">${ic('plus')}Importar orçamento ou lista</div>`;
+  $$('#homeCards .hr').forEach(c => c.onclick = e => { const m = e.target.closest('[data-pm]'); if (m) { e.stopPropagation(); projMenu(+m.dataset.pm, m); return; } const r = +c.dataset.root; S.hOpen = S.hOpen === r ? null : r; renderHome(); });
 }
 let hqT; $('#hq').oninput = () => { clearTimeout(hqT); hqT = setTimeout(renderHome, 150); };
 function projMenu(pid, el) {
   closeCtx(); const p = S.projects.find(x => x.id === pid); if (!p) return;
   const m = document.createElement('div'); m.className = 'ctx'; m.id = 'pmenu';
-  m.innerHTML = `<div data-pa="open">Abrir</div><div data-pa="ren">Renomear</div><div data-pa="dup">Duplicar</div><div data-pa="file">Salvar este orçamento como arquivo (.rlo)</div><div data-pa="xls">Exportar Excel (sintético)</div><div class="sep"></div><div data-pa="del" class="danger">Excluir…</div>`;
+  m.innerHTML = `<div data-pa="open">Abrir (${esc(rqName(p))})</div><div data-pa="newrev">Nova revisão…</div><div data-pa="ren">Renomear</div><div data-pa="dup">Duplicar (orçamento separado)</div><div data-pa="join">Juntar como revisão de…</div><div data-pa="file">Salvar este orçamento como arquivo (.rlo)</div><div data-pa="xls">Exportar Excel (sintético)</div><div class="sep"></div><div data-pa="del" class="danger">Excluir…</div>`;
   document.body.appendChild(m); const r = el.getBoundingClientRect(); m.style.left = Math.min(r.left, innerWidth - 300) + 'px'; m.style.top = Math.min(r.bottom + 4, innerHeight - 260) + 'px';
   m.onclick = async e => { const a = e.target.closest('[data-pa]'); if (!a) return; closeCtx(); try { await projAction(a.dataset.pa, p); } catch (err) { busy(false); logErr(err, 'orçamento'); toast('Erro: ' + err.message); } };
   setTimeout(() => document.addEventListener('pointerdown', closeCtxOut, { once: true }), 0);
@@ -153,17 +158,19 @@ function askText(title, label, val, yes) {
 
 async function projAction(a, p) {
   if (a === 'open') return go('orc', p.id);
-  if (a === 'ren') { setTimeout(() => { const i = $('#askT'); i && (i.focus(), i.select()); }, 50); const n = await askText('Renomear orçamento', 'Nome', p.name, 'Renomear'); if (!n || n === p.name) return; const np = Object.assign({}, p, { name: n }); Object.assign(p, np); await commit([], [{ pid: p.id, action: 'RENOMEAR', details: n }], { projects: [np] }); renderHome(); return; }
-  if (a === 'dup') { const n = await askText('Duplicar orçamento', 'Nome da cópia', p.name + ' (cópia)', 'Duplicar'); if (!n) return; busy(true, 'Duplicando…'); const pid = await addProject(Object.assign({}, p, { name: n, created: nowIso() }), S.budget.filter(r => r.pid === p.id && !r.del)); busy(false); renderHome(); toast(`Cópia criada: ${n}`); return pid; }
+  if (a === 'newrev') return rqNewDlg(p);
+  if (a === 'join') return rqJoinDlg(p);
+  if (a === 'ren') { setTimeout(() => { const i = $('#askT'); i && (i.focus(), i.select()); }, 50); const n = await askText('Renomear orçamento', 'Nome', p.name, 'Renomear'); if (!n || n === p.name) return; const all = rqList(rqRoot(p)); all.forEach(x => x.name = n); await commit([], [{ pid: p.id, action: 'RENOMEAR', details: n }], { projects: all.map(x => Object.assign({}, x)) }); renderHome(); return; }
+  if (a === 'dup') { const n = await askText('Duplicar orçamento', 'Nome da cópia', p.name + ' (cópia)', 'Duplicar'); if (!n) return; busy(true, 'Duplicando…'); const pid = await addProject(Object.assign(rqClean(p), { name: n, created: nowIso(), root: undefined, rev: undefined, revFrom: undefined }), S.budget.filter(r => r.pid === p.id && !r.del).map(r => rqThaw(snap(r)))); busy(false); renderHome(); toast(`Cópia criada: ${n}`); return pid; }
   if (a === 'file') return saveProjFile(p);
   if (a === 'xls') { go('orc', p.id); return exportCheck(); }
   if (a === 'del') {
-    const n = S.budget.filter(r => r.pid === p.id && !r.del).length;
+    const n = S.budget.filter(r => r.pid === p.id && !r.del).length, grp = rqList(rqRoot(p));
     setTimeout(() => { const i = $('#askT'); i && i.focus(); }, 50);
-    const t = await askText('Excluir orçamento', `Excluir <b>${esc(p.name)}</b> (${n} itens) deste aparelho? Uma cópia de segurança do trabalho é guardada antes (em Dados e backup). Para confirmar, digite <b>EXCLUIR</b>:`, '', 'Excluir');
+    const t = await askText('Excluir orçamento', `Excluir <b>${esc(p.name)}</b> (${n} itens${grp.length > 1 ? `, com as ${grp.length} revisões` : ''}) deste aparelho? Uma cópia de segurança do trabalho é guardada antes (em Dados e backup). Para confirmar, digite <b>EXCLUIR</b>:`, '', 'Excluir');
     if (t == null) return; if (t.toUpperCase() !== 'EXCLUIR') return toast('Não excluído — digite EXCLUIR para confirmar.');
-    busy(true, 'Excluindo…'); await S.store.keepBackup('antes de excluir ' + p.name); await S.store.deleteProject(p.id);
-    S.projects = S.projects.filter(x => x.id !== p.id); S.budget = S.budget.filter(r => r.pid !== p.id); if (S.pid === p.id) { S.pid = null; localStorage.removeItem('rl-last-pid'); }
+    busy(true, 'Excluindo…'); await S.store.keepBackup('antes de excluir ' + p.name);
+    for (const x of grp) { await S.store.deleteProject(x.id); S.projects = S.projects.filter(y => y.id !== x.id); S.budget = S.budget.filter(r => r.pid !== x.id); if (S.pid === x.id) { S.pid = null; localStorage.removeItem('rl-last-pid'); } }
     busy(false); renderHome(); toast(`Orçamento “${p.name}” excluído. Cópia guardada em Dados e backup.`);
   }
 }
@@ -184,7 +191,7 @@ async function saveProjFile(p) {
   keys.forEach(k => { const [c, b] = k.split('\u0001'); add(S.eng.comp(c, b)); });
   const changes = await S.store.changes(p.id);
   const data = { app: 'RL Orcamentos', kind: 'orcamento', schema: RLStore.SCHEMA, exportedAt: nowIso(), source: 'tablet', project: p, rows, changes, comps, parts };
-  const blob = await RLStore.gzipBlob(data); const f = new File([blob], `RL-Orcamento_${p.name.replace(/[^\p{L}\d ._-]+/gu, '').trim().slice(0, 60)}_${stamp()}.rlo`, { type: 'application/octet-stream' });
+  const blob = await RLStore.gzipBlob(data); const f = new File([blob], `RL-Orcamento_${p.name.replace(/[^\p{L}\d ._-]+/gu, '').trim().slice(0, 60)} ${rqName(p)}_${stamp()}.rlo`, { type: 'application/octet-stream' });
   busy(false);
   if (S.dir && await saveToDir(f)) return toast(`Orçamento salvo na pasta “${S.dir.name}”: ${f.name}`);
   download(f); toast(`Arquivo salvo em Downloads: ${f.name}`);
@@ -202,7 +209,7 @@ $('#projIn').onchange = async e => {
     for (const c of d.comps || []) { if (S.eng.comp(c.c, c.b)) continue; const nc = Object.assign({}, c, { id: nid++ }); idMap.set(c.id, nc.id); S.base.comps.push(nc); added++; }
     for (const [oid, nid2] of idMap) if (d.parts[oid]) S.base.parts[nid2] = d.parts[oid];
     if (added) { refreshEngine(); await commit([], [], { base: { comps: S.base.comps, parts: S.base.parts } }); }
-    const pid = await addProject(Object.assign({}, d.project, { name: n, from: `Aberto do arquivo ${f.name}` }), d.rows, d.changes);
+    const pid = await addProject(Object.assign({}, d.project, { name: n, from: `Aberto do arquivo ${f.name}`, root: undefined, frozen: undefined, revAt: undefined, revNote: undefined }), d.rows, d.changes);
     busy(false); renderHome(); toast(`Orçamento “${n}” aberto${added ? ` · ${added} composição(ões) própria(s) adicionada(s) à base` : ''}.`, 'Abrir', () => go('orc', pid));
   } catch (err) { busy(false); logErr(err, 'abrir orçamento'); toast('Não foi possível abrir: ' + err.message, null, null, 15000); }
 };
@@ -238,6 +245,9 @@ const ancestors = k => { const p = String(k).split('\u0001'), out = []; for (let
 function renderHeader(B) {
   const p = proj(), c = B.counts;
   $('#oName').textContent = p.name; $('#oName').title = p.name;
+  { const ch = $('#oRev'); if (ch) { ch.textContent = rqName(p) + (p.frozen ? ' · entregue' : ''); ch.classList.toggle('fz', !!p.frozen); ch.onclick = () => rqShow(rqRoot(p)); }
+    const fb = $('#frzBar'), hd = rqHead(rqRoot(p)); document.body.classList.toggle('frz', !!p.frozen);
+    if (fb) { fb.style.display = p.frozen ? '' : 'none'; if (p.frozen) { fb.innerHTML = `🔒 <b>${esc(rqName(p))} é uma revisão entregue${p.revAt ? ' em ' + dmy(p.revAt).slice(0, 10) : ''}.</b> Dá para ver, localizar e exportar, mas não editar.${p.revNote ? ` <span class="muted">“${esc(p.revNote)}”</span>` : ''} ${hd && hd !== p ? `<button class="btn sm pri" data-rq="edit" data-id="${hd.id}">Ir para a ${esc(rqName(hd))} (em edição)</button>` : ''}<button class="btn sm" data-rq="resume" data-id="${p.id}">Retomar desta</button>`; } } }
   $('#oSub').textContent = p.ref ? (p.src === 'orcafascio' ? 'OrçaFascio · ' : '') + p.ref : (S.info && S.info.counts && S.info.counts.sinapiRef || '');
   let tf = B.total;
   if (S.foco.size) tf = B.tops.filter(t => S.foco.has(t.key)).reduce((a, t) => a + t.total, 0);
@@ -335,6 +345,7 @@ function visibleItemIds() { return $$('#tb tr[data-id]').map(t => +t.dataset.id)
 
 /* ---------- gravação ---------- */
 async function commit(rows, logs, extra = {}) {
+  { const p = proj(); if (S.page === 'orc' && p && p.frozen && !S.rqAllow && (rows.some(r => r.pid === p.id) || (extra.projects || []).some(x => x.id === p.id))) { toast(`${rqName(p)} é uma revisão entregue: só consulta. Para mudar, use a revisão em edição.`, null, null, 8000); throw new Error('Revisão entregue: só consulta.'); } }
   S.usage = null; for (const r of rows) { const i = S.budget.findIndex(x => x.id === r.id); if (i >= 0) S.budget[i] = r; else S.budget.push(r); }
   if (extra.mappings) extra.mappings.forEach(([k, v]) => S.mappings[k] = v);
   if (extra.sugg) extra.sugg.forEach(([k, v]) => S.sugg[k] = v);
@@ -368,7 +379,24 @@ function linkRow(r, comp, warnList) {
 async function link(r, comp, warnList, remember) {
   const old = snap(r), nr = linkRow(r, comp, warnList);
   const rows = [nr], olds = [old], logs = [L(r, 'VÍNCULO', `${comp.c} (${comp.b}) — ${comp.d.slice(0, 80)}${nr.warn ? ' · ATENÇÃO: ' + nr.warn : ''}`)];
-  const mappings = []; S.lastIguais = '';
+  const mappings = []; S.lastIguais = ''; S.lastRuleUpd = '';
+  /* 1.0.12: trocar a composição de um item que já estava vinculado — itens iguais na composição antiga, tornar padrão e regra */
+  if (r.code && (r.code !== comp.c || r.bank !== comp.b)) {
+    const key = mapKey(r.odesc || r.d, r.u);
+    const cands = projRows().filter(o => o.id !== r.id && !o.del && o.code === r.code && o.bank === r.bank && mapKey(o.odesc || o.d, o.u) === key);
+    const rule = ruleOf(r);
+    const pick = await relinkDlg(r, comp, cands, rule, !nr.warn, remember);
+    if (!pick) return -1;
+    if (!nr.warn) { if (pick.mem === 'disc') mappings.push([memKey(memDiscOf(r), key), comp.id]); else if (pick.mem === 'all') mappings.push([key, comp.id]); }
+    for (const id of pick.ids) { const o = row(id); if (!o) continue; olds.push(snap(o)); const n2 = linkRow(o, comp, []); n2.qty = o.qty; n2.reason = 'Composição trocada (itens iguais)'; rows.push(n2); logs.push(L(o, 'VÍNCULO', `${o.code} → ${comp.c} — item igual ao ${((S.built.index.get(r.id) || {}).n) || ''}`)); }
+    if (rule && pick.rule === 'upd') { rule.f.comp = comp.c; await saveRules(); S.codeIdx = null; logs.push({ pid: S.pid, action: 'REGRA', details: `${rule.D.nome}: “${rule.f.t || rule.f.nome || ''}” ${rule.old} → ${comp.c}` }); }
+    S.lastRule = rule && pick.rule === 'open' ? rule.D.id : '';
+    S.lastRuleUpd = rule && pick.rule === 'upd' ? rule.D.nome : '';
+    pushUndo('trocar composição', olds); await commit(rows, logs, { mappings });
+    S.lastMerge = await autoMerge(rows.map(x => x.id));
+    if (S.lastRule) setTimeout(() => { S.rDisc = S.lastRule; openRules(); }, 300);
+    return rows.length - 1;
+  }
   if (remember && !nr.warn) {
     const key = mapKey(r.odesc || r.d, r.u);
     /* 1.0.6: itens iguais (mesmo texto da lista + unidade) — o app mostra onde estão e você escolhe */
@@ -485,7 +513,7 @@ $('#fullBtn').onclick = () => { document.body.classList.add('full'); setTimeout(
 $('#fullExit').onclick = () => { document.body.classList.remove('full'); setTimeout(applyW, 50); };
 $('#kBdiBox').onclick = () => editBdi();
 $('#moreBtn').onclick = e => { e.stopPropagation(); $('#expMenu').classList.remove('open'); $('#moreMenu').classList.toggle('open'); };
-$('#moreMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#moreMenu').classList.remove('open'); if (x.dataset.x === 'bdi') editBdi(); if (x.dataset.x === 'rename') renameProj(); if (x.dataset.x === 'prices') updatePrices(); if (x.dataset.x === 'rev') openRev(); };
+$('#moreMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#moreMenu').classList.remove('open'); if (x.dataset.x === 'bdi') editBdi(); if (x.dataset.x === 'rename') renameProj(); if (x.dataset.x === 'prices') updatePrices(); if (x.dataset.x === 'rev') openRev(); if (x.dataset.x === 'newrev') rqNewDlg(proj()); if (x.dataset.x === 'revs') rqShow(rqRoot(proj())); };
 $('#expBtn').onclick = e => { e.stopPropagation(); $('#moreMenu').classList.remove('open'); $('#expMenu').classList.toggle('open'); };
 $('#expMenu').onclick = e => { const x = e.target.closest('[data-x]'); if (!x) return; $('#expMenu').classList.remove('open'); if (x.dataset.x === 'sint') exportCheck(); if (x.dataset.x === 'work') saveCopy(false); };
 document.addEventListener('click', e => { if (!e.target.closest('.dd')) $$('.menu.open').forEach(m => m.classList.remove('open')); });
@@ -607,8 +635,8 @@ $('#drawer').addEventListener('click', async e => {
   const u = t.closest('[data-use]');
   if (u) {
     const cid = +u.dataset.use, comp = S.eng.comps.get(cid), w = (getSugg(r).find(x => x[0] === cid) || [])[2] || [];
-    const n = await link(r, comp, w, $('#remember') ? $('#remember').checked : true); const lr = row(r.id);
-    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais${S.lastIguais ? ' (' + S.lastIguais + ')' : ''}` : ''}${S.lastMerge ? ' · juntado com a linha igual da etapa' : ''}${lr && lr.warn ? ' · ficou em “Revisar vínculo”' : ''}`, 'Desfazer', doUndo);
+    const n = await link(r, comp, w, $('#remember') ? $('#remember').checked : true); if (n < 0) return; const lr = row(r.id);
+    render(); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} item(ns) iguais${S.lastIguais ? ' (' + S.lastIguais + ')' : ''}` : ''}${S.lastMerge ? ' · juntado com a linha igual da etapa' : ''}${lr && lr.warn ? ' · ficou em “Revisar vínculo”' : ''}${S.lastRuleUpd ? ' · regra da ' + S.lastRuleUpd + ' atualizada' : ''}`, 'Desfazer', doUndo);
     await learnEquiv(w); if (row(r.id) && !row(r.id).del && !(await offerFamily(row(r.id), comp))) nextPending(r.id); return;
   }
   if (t.closest('[data-search]')) { openSearch(r); return; }
@@ -708,7 +736,7 @@ async function confClick(e) {
   if (u) {
     const comp = S.eng.comps.get(+u.dataset.cuse); if (!comp) return;
     const w = RLMatch.warnings(r.odesc || r.d, comp.d, pathOf(r).join(' '));
-    const n = await link(r, comp, w, localStorage.getItem('rl-remember') !== '0'); S.cDone += 1 + n; S.cHist.push(r.id); S.cSearch = false; render();
+    const n = await link(r, comp, w, localStorage.getItem('rl-remember') !== '0'); if (n < 0) return; S.cDone += 1 + n; S.cHist.push(r.id); S.cSearch = false; render();
     toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}`, 'Desfazer', async () => { await doUndo(); drawConf(); });
     await learnEquiv(w); const before = confQueue().length; await offerFamily(row(r.id), comp); S.cDone += Math.max(0, before - confQueue().length);
     S.cCur = null; drawConf();
@@ -794,8 +822,8 @@ async function choose(cid) {
   if (S.sJoin) { const ids = S.sJoin; S.sJoin = null; closeSearch(); await doJoin(ids, comp); return; }
   if (S.sSwap) { const ids = S.sSwap; S.sSwap = null; closeSearch(); await doSwap(ids, comp); if (S.revBack) { S.revBack = false; RVS = revRun(); go('rev'); } return; }
   if (S.sTarget) {
-    const t = row(S.sTarget.id); const n = await link(t, comp, [], localStorage.getItem('rl-remember') !== '0');
-    const lr = row(t.id); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}${lr.warn ? ' · ficou em “Revisar vínculo” (' + lr.warn + ')' : ''}`, 'Desfazer', doUndo); closeSearch(); return;
+    const t = row(S.sTarget.id); const n = await link(t, comp, [], localStorage.getItem('rl-remember') !== '0'); if (n < 0) return;
+    const lr = row(t.id); toast(`Vinculado a ${comp.c}${n ? ` · e mais ${n} iguais` : ''}${lr.warn ? ' · ficou em “Revisar vínculo” (' + lr.warn + ')' : ''}${S.lastRuleUpd ? ' · regra da ' + S.lastRuleUpd + ' atualizada' : ''}`, 'Desfazer', doUndo); closeSearch(); return;
   }
   if (!S.sGroup) return toast('Toque numa subetapa da tabela para escolher onde inserir.');
   S.sPick = cid; drawSearch();
@@ -1051,6 +1079,7 @@ $('#fileIn').onchange = async e => {
   try {
     busy(true, 'Lendo arquivo…'); const data = await RLStore.readFile(f); busy(false);
     if (data.kind === 'sinapi') { if (!S.eng) return toast('Importe primeiro o arquivo de dados completo.'); await importSinapi(data); return; }
+    if (data.kind === 'base-propria') { await baseImportDlg(data, f.name); return; }
     if (data.kind === 'regras') { S.rules = data.rules; await saveRules(); toast('Regras importadas.'); return; }
     if (data.kind === 'orcamento') return toast('Arquivo de orçamento: abra pelo Início › Abrir orçamento de arquivo.');
     if (data.kind === 'trabalho' && !data.base) {
@@ -1186,9 +1215,9 @@ function exportDialog() {
     try {
       const p = proj(); let B = S.built;
       if ($('#xF') && $('#xF').checked) B = S.eng.build(projRows().filter(r => S.foco.has(((r.grp && r.grp.length ? r.grp : [r.disc]))[0])), p.bdi, p.gord, p.egroups);
-      const sh = RLImport.sinteticoSheet(p, B, { comp: (c, b) => S.eng.comp(c, b), header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked, memo: $('#xM') && $('#xM').checked ? memoExport : null });
+      const sh = RLImport.sinteticoSheet(p, B, { rev: rqName(p), comp: (c, b) => S.eng.comp(c, b), header: $('#xH').checked, bdiTag: $('#xB').checked, totals: $('#xT').checked, pend: $('#xP').checked, memo: $('#xM') && $('#xM').checked ? memoExport : null });
       const blob = await RLXlsx.writeXlsx([sh]);
-      const f = new File([blob], `Sintetico - ${p.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim()}_${stamp()}.xlsx`, { type: blob.type });
+      const f = new File([blob], `Sintetico - ${p.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 80).trim()} - ${rqName(p)}_${stamp()}.xlsx`, { type: blob.type });
       busy(false); impClose();
       if (S.dir && await saveToDir(f)) toast(`Excel salvo na pasta “${S.dir.name}”: ${f.name}`); else { download(f); toast(`Excel salvo em Downloads: ${f.name}${sh.pend && !$('#xP') ? '' : ''}`); }
     } catch (err) { busy(false); logErr(err, 'exportar'); toast('Erro ao gerar: ' + err.message); }
@@ -1203,7 +1232,7 @@ async function editBdi() {
 }
 async function renameProj() {
   const p = proj(); const ok = await confirmBox('Renomear orçamento', `<input id="mName" value="${esc(p.name)}" style="width:100%;border:2px solid #005A8A;border-radius:6px;padding:6px 8px">`, 'Salvar');
-  if (!ok) return; const n = $('#mName').value.trim(); if (!n) return; const np = Object.assign({}, p, { name: n }); S.projects[S.projects.indexOf(p)] = np; await commit([], [{ pid: p.id, action: 'NOME', details: n }], { projects: [np] }); render();
+  if (!ok) return; const n = $('#mName').value.trim(); if (!n) return; const all = rqList(rqRoot(p)); all.forEach(x => x.name = n); await commit([], [{ pid: p.id, action: 'NOME', details: n }], { projects: all.map(x => Object.assign({}, x)) }); render();
 }
 async function updatePrices() {
   const p = proj(), rs = projRows().filter(r => !r.del && r.fp != null && r.pm !== 'base' && r.code);

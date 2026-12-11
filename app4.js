@@ -484,3 +484,241 @@ function confHome(p) {
   let ok = 0, chg = false; for (const k of tops) { const e = p.conf[k]; if (e) { if (e.sig === sig(k)) ok++; else chg = true; } }
   return ok === tops.length ? `<span class="tag ok" style="margin:6px 0 0 4px">✓ Conferido</span>` : `<span class="tag g" style="margin:6px 0 0 4px">Conferido ${ok} de ${tops.length}${chg ? ' · mudou' : ''}</span>`;
 }
+
+/* ================= 1.0.12 — exportar / importar base própria e cotações (para novos usuários) ================= */
+const BASE_KIND = 'base-propria';
+function ownComps() { return S.base.comps.filter(c => c.b !== 'SINAPI'); }
+async function baseExportDlg() {
+  if (!S.eng) return toast('Importe primeiro o arquivo de dados.');
+  const own = ownComps(), nP = own.filter(c => c.b !== 'COTAÇÃO').length, nQ = own.length - nP;
+  const nM = Object.keys(S.mappings || {}).length, nR = (S.rules && S.rules.disc || []).length;
+  const ref = (S.info && S.info.counts && S.info.counts.sinapiRef) || '';
+  const opt = (id, on, dis, t, d, n) => `<label class="bxo"><input type="checkbox" id="${id}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span><b>${t}</b><small>${d}</small></span><span class="n">${n}</span></label>`;
+  impShow('Exportar base própria e cotações', `<div class="muted" style="margin-bottom:8px">Gera um arquivo .rlo para mandar a outra pessoa. Vai tudo o que está na sua base agora: o que veio do TUDO e o que você trouxe por avulsa ao longo do tempo. <b>Nenhum orçamento vai junto.</b></div>
+    ${opt('bxP', 1, 1, 'Composições próprias', 'com abertura (insumos e auxiliares), código e descrição exatos do OrçaFascio', nP.toLocaleString('pt-BR'))}
+    ${opt('bxQ', 1, 0, 'Cotações', 'preço, fornecedor, data, validade e histórico', nQ.toLocaleString('pt-BR'))}
+    ${opt('bxR', 1, 0, 'Regras de vínculo', 'climatização, exaustão, incêndio etc.', nR + ' disciplina(s)')}
+    ${opt('bxM', 1, 0, 'Memória de vínculos', 'item da lista → composição que você já escolheu. Ajuda o outro a vincular igual a você.', nM.toLocaleString('pt-BR'))}
+    ${opt('bxS', 0, 0, 'Base SINAPI', 'marque se a pessoa vai instalar o app do zero. Deixa o arquivo maior.', esc(ref || 'incluída'))}
+    <div style="display:flex;gap:8px;margin-top:14px;align-items:center"><div class="grow"></div><button class="btn" data-ia="cancel">Cancelar</button><button class="btn pri" data-ia="bxGo">Exportar</button></div>`);
+  IA.cancel = impClose;
+  IA.bxGo = async () => {
+    const q = $('#bxQ').checked, rl = $('#bxR').checked, mm = $('#bxM').checked, sn = $('#bxS').checked;
+    busy(true, 'Gerando arquivo…');
+    try {
+      const comps = own.filter(c => q || c.b !== 'COTAÇÃO'), ids = new Set(comps.map(c => c.id)), parts = {};
+      for (const c of comps) if (S.base.parts[c.id]) parts[c.id] = S.base.parts[c.id];
+      const data = { app: 'RL Orcamentos', kind: BASE_KIND, schema: RLStore.SCHEMA, exportedAt: nowIso(), by: (RLAuth.me() || {}).n || '', comps, parts };
+      if (rl) data.rules = S.rules;
+      if (mm) data.mappings = Object.entries(S.mappings || {}).map(([k, v]) => { const c = S.eng.comps.get(v); return c ? [k, c.c, c.b, v] : null; }).filter(x => x && (x[2] === 'SINAPI' || ids.has(x[3])));
+      if (sn) { const sc = S.base.comps.filter(c => c.b === 'SINAPI'), sp = {}; for (const c of sc) if (S.base.parts[c.id]) sp[c.id] = S.base.parts[c.id]; data.sinapi = { comps: sc, parts: sp, ins: S.base.sinapi, info: S.info || null }; }
+      const blob = await RLStore.gzipBlob(data); const f = new File([blob], `RL-Orcamentos-base_${stamp()}.rlo`, { type: 'application/octet-stream' });
+      busy(false); impClose();
+      if (S.dir && await saveToDir(f)) toast(`Base salva na pasta “${S.dir.name}”: ${f.name}`, null, null, 10000); else { download(f); toast(`Base salva em Downloads: ${f.name} (${(f.size / 1024 / 1024).toFixed(1).replace('.', ',')} MB)`, null, null, 10000); }
+    } catch (err) { busy(false); logErr(err, 'exportar base'); toast('Erro: ' + err.message, null, null, 12000); }
+  };
+}
+const compSig = (c, parts) => JSON.stringify([String(c.d || ''), String(c.u || ''), c.b === 'COTAÇÃO' || !(parts || []).length ? +(+c.mp || 0).toFixed(4) : 0, c.c0 || '', c.d0 || '', (parts || []).map(p => [p[0], p[1], p[2], +(+p[5] || 0).toFixed(6), p[2] === 'SINAPI' ? 0 : +(+p[6] || 0).toFixed(4)])]);
+function localComp(c) { if (c.b === 'COTAÇÃO') return S.base.comps.find(x => x.b === 'COTAÇÃO' && x.c === c.c) || null; const e = S.eng.comp(c.c, c.b); return e && e.b !== 'SINAPI' ? e : null; }
+function basePlan(data) {
+  const neu = [], dif = [], same = [];
+  for (const c of data.comps || []) { const ex = localComp(c), pf = (data.parts || {})[c.id] || []; if (!ex) neu.push({ c, parts: pf }); else if (compSig(ex, S.base.parts[ex.id]) !== compSig(c, pf)) dif.push({ c, ex, parts: pf }); else same.push(ex); }
+  return { neu, dif, same };
+}
+/* aparelho novo (sem dados): o arquivo com SINAPI vira o primeiro arquivo do app */
+async function baseImportFresh(data) {
+  if (!data.sinapi) return toast('Este arquivo não traz a base SINAPI. Para instalar do zero, peça o arquivo com “Base SINAPI” marcada.', null, null, 15000);
+  const comps = data.sinapi.comps.concat(data.comps), parts = Object.assign({}, data.sinapi.parts, data.parts), mappings = {};
+  for (const [k, , , id] of data.mappings || []) mappings[k] = id;
+  const info = data.sinapi.info || {};
+  busy(true, 'Importando…');
+  await S.store.importAll({ app: 'RL Orcamentos', schema: data.schema, exportedAt: data.exportedAt, source: 'base de ' + (data.by || 'outro aparelho'), counts: info.counts, base: { comps, parts, sinapi: data.sinapi.ins || {} }, projects: [], budget: [], changes: [], mappings, sugg: {} }, t => busy(true, t));
+  if (data.rules) await S.store.setMeta('rules', data.rules);
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+  await loadData(); busy(false); toast('Base importada. Já pode criar orçamentos.', null, null, 10000); go('home');
+}
+async function baseImportDlg(data, fname) {
+  if (!S.eng) return baseImportFresh(data);
+  const P = basePlan(data), nQ = (data.comps || []).filter(c => c.b === 'COTAÇÃO' && !localComp(c)).length;
+  const L2 = (arr, f) => arr.slice(0, 200).map(f).join('') + (arr.length > 200 ? `<div class="muted">… e mais ${arr.length - 200}</div>` : '');
+  impShow('Importar base própria e cotações', `<div class="muted" style="margin-bottom:8px">${ic('file', 'vertical-align:-3px')} ${esc(fname || '')} · enviado${data.by ? ' por ' + esc(data.by) : ''} em ${dmy(data.exportedAt)}</div>
+    <div class="kv4"><div class="g"><small>Novas</small><b>${(P.neu.length - nQ).toLocaleString('pt-BR')}</b></div><div><small>Diferentes</small><b>${P.dif.length.toLocaleString('pt-BR')}</b></div><div><small>Iguais</small><b>${P.same.length.toLocaleString('pt-BR')}</b></div><div><small>Cotações novas</small><b>${nQ}</b></div></div>
+    ${P.dif.length ? `<div style="font-weight:600;margin-top:10px">Composições que já existem aqui e estão diferentes no arquivo (${P.dif.length})</div>
+    <div class="ropts"><label><input type="radio" name="bxd" value="file" checked><span><b>O arquivo vence</b> <span class="muted">— a base fica igual à de quem mandou</span></span></label><label><input type="radio" name="bxd" value="keep"><span><b>Manter as minhas</b> <span class="muted">— só entram as novas</span></span></label></div>
+    <details><summary class="muted">Ver as diferentes</summary>${L2(P.dif, x => `<div class="bl"><b>${esc(x.c.c)}</b> ${esc(String(x.c.d).slice(0, 110))}</div>`)}</details>` : ''}
+    ${data.rules ? `<div style="font-weight:600;margin-top:10px">Regras de vínculo</div><div class="ropts"><label><input type="radio" name="bxr" value="file" checked><span><b>Usar as do arquivo</b></span></label><label><input type="radio" name="bxr" value="keep"><span><b>Manter as minhas</b></span></label></div>` : ''}
+    ${data.mappings ? `<div class="muted" style="margin-top:8px;font-size:12px">Memória de vínculos: ${data.mappings.length.toLocaleString('pt-BR')} no arquivo. Com “o arquivo vence”, ela substitui a deste aparelho nos mesmos itens; com “manter as minhas”, só entram as que faltam.</div>` : ''}
+    <div class="note" style="margin:10px 0 0">Nada é apagado: composições e cotações que só existem neste aparelho ficam como estão. Os orçamentos deste aparelho não mudam (os preços deles podem mudar se a composição for atualizada). Uma cópia de segurança é guardada antes.</div>
+    <div style="display:flex;gap:8px;margin-top:14px;align-items:center"><div class="grow"></div><button class="btn" data-ia="cancel">Cancelar</button><button class="btn pri" data-ia="bxIn">Importar</button></div>`);
+  IA.cancel = impClose;
+  IA.bxIn = async () => {
+    const win = ((document.querySelector('input[name="bxd"]:checked') || {}).value || 'file') === 'file', rw = ((document.querySelector('input[name="bxr"]:checked') || {}).value || 'file') === 'file';
+    busy(true, 'Importando base…');
+    try {
+      await S.store.keepBackup('antes de importar base própria');
+      let nextId = S.base.comps.reduce((m, c) => Math.max(m, c.id), 0) + 1; const idMap = new Map();
+      for (const x of P.neu) { const nc = Object.assign({}, x.c, { id: nextId++ }); idMap.set(x.c.id, nc.id); S.base.comps.push(nc); S.base.parts[nc.id] = x.parts; }
+      for (const x of P.same) { const fc = (data.comps || []).find(c => localComp(c) === x); if (fc) idMap.set(fc.id, x.id); }
+      for (const x of P.dif) { idMap.set(x.c.id, x.ex.id); if (!win) continue; const i = S.base.comps.indexOf(x.ex); const nc = Object.assign({}, x.c, { id: x.ex.id }); if (i >= 0) S.base.comps[i] = nc; S.base.parts[x.ex.id] = x.parts; }
+      const maps = [];
+      for (const [k, c, b, id] of data.mappings || []) { const lid = b === 'SINAPI' ? (S.eng.comp(c, b) || {}).id : idMap.get(id); if (lid == null) continue; if (win || S.mappings[k] == null) maps.push([k, lid]); }
+      if (data.rules && rw) { S.rules = data.rules; await saveRules(); }
+      refreshEngine(); await setupSearch(); S.codeIdx = null; S.usage = null;
+      await commit([], [{ pid: 0, action: 'BASE PRÓPRIA', details: `Importada de ${data.by || 'outro aparelho'} (${dmy(data.exportedAt)}): ${P.neu.length} novas, ${win ? P.dif.length + ' atualizadas' : P.dif.length + ' mantidas'}` }], { base: { comps: S.base.comps, parts: S.base.parts }, mappings: maps });
+      busy(false); impClose(); if (typeof renderBases === 'function' && S.page === 'bases') renderBases();
+      toast(`Base importada: ${P.neu.length} novas · ${win ? P.dif.length + ' atualizadas' : P.dif.length + ' mantidas como estavam'}${maps.length ? ' · ' + maps.length + ' vínculos na memória' : ''}.`, null, null, 12000);
+    } catch (err) { busy(false); logErr(err, 'importar base'); toast('Erro: ' + err.message, null, null, 15000); }
+  };
+}
+
+/* ================= 1.0.12 — revisões do orçamento (R00, R01…) =================
+   Cada revisão é um orçamento guardado com root = id do orçamento original. Só uma fica "em edição" (a cabeça, sem frozen);
+   as entregues ficam com frozen = true, os preços daquele dia fixados nas linhas (fp, marcadas com frz) e só para consulta. */
+const rqName = p => (p && p.rev) || 'R00';
+const rqNum = s => parseInt(String(s || '').replace(/\D/g, ''), 10) || 0;
+const rqFmt = n => 'R' + String(n).padStart(2, '0');
+const rqRoot = p => (p && p.root) || (p && p.id);
+const rqList = root => S.projects.filter(x => rqRoot(x) === root).sort((a, b) => (rqNum(rqName(b)) - rqNum(rqName(a))) || ((a.frozen ? 1 : 0) - (b.frozen ? 1 : 0)) || (b.id - a.id));
+const rqHead = root => { const L = rqList(root); return L.find(x => !x.frozen) || L[0]; };
+const rqNext = root => rqFmt(Math.max(-1, ...rqList(root).map(x => rqNum(rqName(x)))) + 1);
+const rqRows = p => S.budget.filter(r => r.pid === p.id && !r.del);
+function rqSig(rows, key) { let h = 5381; const rs = rows.filter(r => !r.del && underKey(r, key)).sort((a, b) => a.id - b.id); for (const r of rs) { const t = `${r.id}|${r.code}|${r.bank}|${r.qty}|${r.excl ? 1 : 0}|${keyOfPath(pathOf(r))};`; for (let i = 0; i < t.length; i++) h = ((h << 5) + h + t.charCodeAt(i)) | 0; } return rs.length + ':' + (h >>> 0).toString(36); }
+/* conferências que estavam ok na origem continuam ok na cópia (as linhas copiadas ganham ids novos) */
+function rqConf(srcConf, srcRows, dstRows) { const out = {}; for (const [k, e] of Object.entries(srcConf || {})) out[k] = e && e.sig === rqSig(srcRows, k) ? Object.assign({}, e, { sig: rqSig(dstRows, k) }) : e; return out; }
+/* fixa os preços do dia nas linhas (para o total da revisão entregue não mudar quando a base mudar) */
+function rqFreezeRows(rows, p) {
+  return rows.map(r => { const x = snap(r); if (!x.code || x.fp != null) return x; const L = S.eng.line(x, p.bdi); if (L.status !== 'OK') return x; x.fp = L.price; x.fpb = L.pb; x.fbdi = L.bdi; x.frz = 1; delete x.pm; return x; });
+}
+function rqThaw(x) { if (x.frz) { delete x.fp; delete x.fpb; delete x.fbdi; delete x.frz; } return x; }
+const rqClean = p => { const o = Object.assign({}, p); delete o.revAt; delete o.revNote; delete o.frozen; return o; };
+/* congela uma cópia da cabeça (com ids novos) */
+async function rqFreezeCopy(head, at, note) {
+  const src = rqRows(head), fr = rqFreezeRows(src, head);
+  const meta = Object.assign({}, head, { frozen: true, rev: rqName(head), root: rqRoot(head), revAt: at || nowIso(), revNote: note || '', from: `Revisão ${rqName(head)} entregue` });
+  const pid = await addProject(meta, fr);
+  const np = S.projects.find(x => x.id === pid); np.conf = rqConf(head.conf, src, rqRows(np)); await commit([], [], { projects: [np] });
+  return np;
+}
+async function rqNewDlg(head) {
+  if (!head || head.frozen) return;
+  const next = rqNext(rqRoot(head)), today = new Date().toLocaleDateString('pt-BR');
+  const ok = await confirmBox(`Nova revisão — ${esc(head.name)}`, `<div class="muted" style="margin-bottom:8px">A <b>${esc(rqName(head))}</b> (como está agora) fica <b>congelada como entregue</b>. Você continua trabalhando na <b>${esc(next)}</b>, que começa igual a ela.</div>
+    <label class="muted">Nome da revisão entregue</label><input id="rqA" value="${esc(rqName(head))}" class="rqin">
+    <label class="muted">Data de entrega</label><input id="rqD" value="${today}" class="rqin">
+    <label class="muted">Motivo / observação (opcional)</label><input id="rqM" class="rqin">
+    <label class="muted">Nome da nova revisão</label><input id="rqB" value="${esc(next)}" class="rqin">
+    <div class="muted" style="font-size:12px">A revisão congelada guarda tudo: itens, etapas, memoriais, conferências, BDI e os preços de hoje.</div>`, 'Congelar e criar');
+  if (!ok) return;
+  const a = ($('#rqA').value || '').trim().toUpperCase() || rqName(head), b = ($('#rqB').value || '').trim().toUpperCase() || next, note = ($('#rqM').value || '').trim();
+  const dm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(($('#rqD').value || '').trim()), at = dm ? new Date(+dm[3], +dm[2] - 1, +dm[1], 12).toISOString() : nowIso();
+  busy(true, 'Criando revisão…');
+  try {
+    await S.store.keepBackup('antes da revisão ' + b + ' de ' + head.name);
+    if (a !== rqName(head)) { head.rev = a; }
+    await rqFreezeCopy(head, at, note);
+    const nh = Object.assign({}, head, { rev: b, root: rqRoot(head), revFrom: a }); Object.assign(head, nh);
+    await commit([], [{ pid: head.id, action: 'REVISÃO', details: `${a} congelada${note ? ' (' + note + ')' : ''}; em edição: ${b}` }], { projects: [head] });
+    busy(false); if (S.page === 'orc') render(); else renderHome(); toast(`${a} congelada como entregue. Agora você está na ${b}.`, null, null, 8000);
+  } catch (err) { busy(false); logErr(err, 'nova revisão'); toast('Erro: ' + err.message, null, null, 12000); }
+}
+/* retomar a partir de uma revisão antiga: a cabeça atual é congelada e a próxima começa igual à escolhida */
+async function rqResume(x) {
+  const root = rqRoot(x), head = rqHead(root); if (!head || head === x) return;
+  const next = rqNext(root);
+  const ok = await confirmBox(`Retomar a partir da ${esc(rqName(x))}`, `<div class="muted" style="margin-bottom:8px">A <b>${esc(rqName(head))}</b> (em edição agora) fica <b>congelada</b>. É criada a <b>${esc(next)}</b>, começando igual à <b>${esc(rqName(x))}</b>, e ela passa a ser a revisão em edição. Nada se perde: todas continuam na lista.</div>
+    <label class="muted">Motivo (opcional)</label><input id="rqM" value="voltou para a ${esc(rqName(x))}" class="rqin">`, `Congelar ${esc(rqName(head))} e criar ${esc(next)}`);
+  if (!ok) return; const note = ($('#rqM').value || '').trim();
+  busy(true, 'Criando revisão…');
+  try {
+    await S.store.keepBackup(`antes de retomar ${rqName(x)} de ${head.name}`);
+    await rqFreezeCopy(head, nowIso(), note);
+    const old = rqRows(head).map(r => r.id); await S.store.deleteRows(old); const oldSet = new Set(old); S.budget = S.budget.filter(r => !oldSet.has(r.id));
+    const src = rqRows(x), ids = nextIds(src.length), nr = src.map((r, i) => { const c = rqThaw(snap(r)); c.id = ids[i]; c.pid = head.id; return c; });
+    const nh = Object.assign(rqClean(x), { id: head.id, name: head.name, rev: next, root, revFrom: rqName(x), created: head.created }); nh.conf = rqConf(x.conf, src, nr);
+    S.projects[S.projects.indexOf(head)] = nh;
+    await commit(nr, [{ pid: head.id, action: 'REVISÃO', details: `${rqName(head)} congelada${note ? ' (' + note + ')' : ''}; ${next} criada a partir da ${rqName(x)}` }], { projects: [nh] });
+    S.sel = null; S.multi.clear(); busy(false); go('orc', head.id); toast(`${next} criada a partir da ${rqName(x)}. Você está editando a ${next}.`, null, null, 8000);
+  } catch (err) { busy(false); logErr(err, 'retomar revisão'); toast('Erro: ' + err.message, null, null, 12000); }
+}
+/* orçamento separado a partir de uma revisão */
+async function rqSplit(x) {
+  const n = await askText('Criar orçamento separado', 'Nome do novo orçamento', `${x.name} (${rqName(x)})`, 'Criar'); if (!n) return;
+  busy(true, 'Criando…'); const src = rqRows(x).map(r => rqThaw(snap(r)));
+  const pid = await addProject(Object.assign(rqClean(x), { name: n, root: undefined, rev: undefined, revFrom: undefined, created: nowIso(), from: `Separado da ${rqName(x)} de ${x.name}` }), src);
+  const np = S.projects.find(p => p.id === pid); np.conf = rqConf(x.conf, rqRows(x), rqRows(np)); await commit([], [], { projects: [np] });
+  busy(false); renderHome(); toast(`Orçamento “${n}” criado.`, 'Abrir', () => go('orc', pid));
+}
+/* juntar um orçamento (cópia feita antes da 1.0.12) como revisão de outro */
+async function rqJoinDlg(c) {
+  const others = S.projects.filter(p => !p.frozen && rqRoot(p) !== rqRoot(c));
+  if (!others.length) return toast('Não há outro orçamento para juntar.');
+  const ok = await confirmBox('Juntar como revisão de…', `<div class="muted" style="margin-bottom:8px"><b>${esc(c.name)}</b> passa a ser a revisão em edição de outro orçamento. O outro (como está) vira revisão entregue.</div>
+    <label class="muted">Orçamento principal</label><select id="rqP" class="rqin">${others.sort((a, b) => a.name.localeCompare(b.name)).map(p => `<option value="${p.id}">${esc(p.name)} · ${esc(rqName(p))}</option>`).join('')}</select>
+    <label class="muted">O principal (como está) vira</label><input id="rqA" class="rqin">
+    <label class="muted">Data de entrega do principal</label><input id="rqD" value="${new Date().toLocaleDateString('pt-BR')}" class="rqin">
+    <label class="muted">“${esc(c.name)}” vira</label><input id="rqB" class="rqin">
+    <div class="muted" style="font-size:12px">Uma cópia de segurança é guardada antes.</div>`, 'Juntar');
+  if (!ok) return;
+  const m = S.projects.find(p => p.id === +$('#rqP').value); if (!m) return;
+  const a = ($('#rqA').value || '').trim().toUpperCase() || rqName(m), b = ($('#rqB').value || '').trim().toUpperCase() || rqFmt(rqNum(a) + 1);
+  const dm = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(($('#rqD').value || '').trim()), at = dm ? new Date(+dm[3], +dm[2] - 1, +dm[1], 12).toISOString() : nowIso();
+  busy(true, 'Juntando…');
+  try {
+    await S.store.keepBackup(`antes de juntar ${c.name} em ${m.name}`);
+    const root = rqRoot(m), fr = rqFreezeRows(rqRows(m), m), src = rqRows(m);
+    const nm = Object.assign({}, m, { frozen: true, rev: a, root, revAt: at, revNote: m.revNote || '' }); nm.conf = rqConf(m.conf, src, fr);
+    S.projects[S.projects.indexOf(m)] = nm;
+    const moved = rqList(rqRoot(c)).map(x => { const y = Object.assign({}, x, { root }); if (x === c) Object.assign(y, { rev: b, name: m.name, revFrom: a }); S.projects[S.projects.indexOf(x)] = y; return y; });
+    await commit(fr, [{ pid: m.id, action: 'REVISÃO', details: `${a} congelada; “${c.name}” virou ${b}` }], { projects: [nm, ...moved] });
+    busy(false); renderHome(); toast(`Pronto: ${a} entregue e ${b} em edição, dentro de “${m.name}”.`, null, null, 9000);
+  } catch (err) { busy(false); logErr(err, 'juntar revisão'); toast('Erro: ' + err.message, null, null, 12000); }
+}
+/* comparar duas revisões */
+function rqDiff(A, B) {
+  const ba = S.eng.build(rqRows(A), A.bdi, A.gord, A.egroups), bb = S.eng.build(rqRows(B), B.bdi, B.gord, B.egroups);
+  const agg = b => { const m = new Map(); for (const x of b.flat) if (x.kind === 'i' && !x.r.excl) { const top = (pathOf(x.r) || [])[0] || ''; const k = (x.r.code || x.r.odesc || x.r.d) + '\u0001' + x.r.bank + '\u0001' + keyOfPath(pathOf(x.r)); const e = m.get(k) || { n: x.n, top, code: x.r.code, d: x.r.d, u: x.r.u, q: 0, t: 0 }; e.q += +x.r.qty || 0; e.t += x.tot || 0; m.set(k, e); } return m; };
+  const ma = agg(ba), mb = agg(bb), out = [];
+  for (const [k, e] of mb) { const o = ma.get(k); if (!o) out.push({ k: 'add', e, o: null }); else if (Math.abs(o.q - e.q) > 1e-6 || Math.abs(o.t - e.t) > 0.005) out.push({ k: 'chg', e, o }); }
+  for (const [k, o] of ma) if (!mb.has(k)) out.push({ k: 'del', e: o, o });
+  out.sort((x, y) => String(x.e.n).localeCompare(String(y.e.n), 'pt-BR', { numeric: true }));
+  return { ta: ba.total, tb: bb.total, out };
+}
+function rqCmp(root, ida, idb) {
+  const L = rqList(root); if (L.length < 2) return toast('Este orçamento ainda tem uma revisão só.');
+  const A = L.find(x => x.id === ida) || L[1], B = L.find(x => x.id === idb) || L[0];
+  const D = rqDiff(A, B), dif = D.tb - D.ta, pct = D.ta ? dif / D.ta * 100 : 0;
+  const sel = (id, cur) => `<select id="${id}" class="rqsel">${L.map(x => `<option value="${x.id}" ${x === cur ? 'selected' : ''}>${esc(rqName(x))}${x.frozen ? '' : ' (em edição)'}</option>`).join('')}</select>`;
+  const lbl = { add: '<span class="tag ok">novo</span>', del: '<span class="tag w">retirado</span>', chg: '' };
+  impShow('Comparar revisões', `<div class="row-actions" style="margin:0 0 8px">${sel('rqCa', A)}<span>×</span>${sel('rqCb', B)}<div class="grow"></div><button class="btn sm" id="rqCx">Exportar Excel</button></div>
+    <div class="kv4"><div><small>Total ${esc(rqName(A))}</small><b>${brl(D.ta)}</b></div><div><small>Total ${esc(rqName(B))}</small><b>${brl(D.tb)}</b></div><div class="${dif > 0 ? 'w' : 'g'}"><small>Diferença</small><b>${dif >= 0 ? '+ ' : '− '}${brl(Math.abs(dif))} (${pct >= 0 ? '+' : ''}${pct.toFixed(1).replace('.', ',')}%)</b></div><div><small>Itens com diferença</small><b>${D.out.length}</b></div></div>
+    <table class="map rqct"><tr><th>Item</th><th>Código</th><th>Descrição</th><th class="r">Quant. ${esc(rqName(A))}</th><th class="r">Quant. ${esc(rqName(B))}</th><th class="r">Diferença R$</th></tr>
+    ${D.out.slice(0, 600).map(x => `<tr class="${x.k}"><td>${esc(x.e.n)}</td><td>${esc(x.e.code || '')}</td><td>${esc(String(x.e.d).slice(0, 90))} ${lbl[x.k]}</td><td class="r">${x.k === 'add' ? '—' : qfmt(x.o.q)}</td><td class="r">${x.k === 'del' ? '—' : qfmt(x.e.q)}</td><td class="r">${(t => (t >= 0 ? '+ ' : '− ') + brl(Math.abs(t)))((x.k === 'del' ? 0 : x.e.t) - (x.k === 'add' ? 0 : x.o.t))}</td></tr>`).join('') || '<tr><td colspan="6" class="muted" style="text-align:center;padding:20px">As duas revisões são iguais.</td></tr>'}</table>`);
+  $('#rqCa').onchange = $('#rqCb').onchange = () => rqCmp(root, +$('#rqCa').value, +$('#rqCb').value);
+  $('#rqCx').onclick = async () => {
+    const rows = [[{ v: `${A.name} — comparação ${rqName(A)} × ${rqName(B)}`, s: 9 }], null, [{ v: 'Item', s: 1 }, { v: 'Código', s: 1 }, { v: 'Descrição', s: 1 }, { v: 'Situação', s: 1 }, { v: 'Quant. ' + rqName(A), s: 1 }, { v: 'Quant. ' + rqName(B), s: 1 }, { v: 'Diferença R$', s: 1 }]];
+    for (const x of D.out) rows.push([{ v: x.e.n, s: 0 }, { v: x.e.code || '', s: 0 }, { v: x.e.d, s: 10 }, { v: x.k === 'add' ? 'novo' : x.k === 'del' ? 'retirado' : 'alterado', s: 0 }, { v: x.k === 'add' ? '' : x.o.q, s: 5 }, { v: x.k === 'del' ? '' : x.e.q, s: 5 }, { v: Math.round(((x.k === 'del' ? 0 : x.e.t) - (x.k === 'add' ? 0 : x.o.t)) * 100) / 100, s: 5 }]);
+    rows.push(null, [{ v: 'Total ' + rqName(A), s: 1 }, '', '', '', '', '', { v: Math.round(D.ta * 100) / 100, s: 5 }], [{ v: 'Total ' + rqName(B), s: 1 }, '', '', '', '', '', { v: Math.round(D.tb * 100) / 100, s: 5 }]);
+    const blob = await RLXlsx.writeXlsx([{ name: 'Comparação', rows, cols: [10, 14, 70, 10, 14, 14, 16], merges: ['A1:G1'] }]);
+    const f = new File([blob], `Comparacao ${A.name.replace(/[\\/:*?"<>|]+/g, ' ').slice(0, 60).trim()} ${rqName(A)} x ${rqName(B)}_${stamp()}.xlsx`, { type: blob.type });
+    if (S.dir && await saveToDir(f)) toast(`Excel salvo na pasta “${S.dir.name}”.`); else { download(f); toast('Excel salvo em Downloads.'); }
+  };
+}
+/* escolha da revisão (ao tocar no orçamento na tela inicial) */
+function rqPickHtml(root) {
+  const L = rqList(root), head = rqHead(root);
+  return `<div class="rqpick">${L.map(x => { const st = rqStats(x); return `<div class="rqr ${x.frozen ? '' : 'ed'}"><b>${esc(rqName(x))}</b>${x.frozen ? `<span class="tag g">entregue ${x.revAt ? dmy(x.revAt).slice(0, 5) : ''}</span>${x.revNote ? `<span class="muted rqn">“${esc(x.revNote)}”</span>` : ''}` : '<span class="tag ok">em edição</span>'}<span class="v">${brl(st.total)}</span>
+      ${x.frozen ? `<button class="btn sm" data-rq="view" data-id="${x.id}">Ver</button><button class="btn sm" data-rq="resume" data-id="${x.id}" title="Cria a próxima revisão a partir desta">Retomar desta</button><button class="iconbtn" data-rq="split" data-id="${x.id}" title="Criar orçamento separado a partir desta revisão">${ic('copy')}</button>` : `<button class="btn sm pri" data-rq="edit" data-id="${x.id}">Editar</button>`}</div>`; }).join('')}
+    <div class="row-actions" style="margin-top:8px"><button class="btn sm" data-rq="new" data-id="${head.id}">${ic('plus')}Nova revisão</button>${L.length > 1 ? `<button class="btn sm" data-rq="cmp" data-id="${head.id}">Comparar revisões</button>` : ''}</div></div>`;
+}
+const rqStatsCache = new Map();
+function rqStats(p) { return projStats(p); }
+async function rqAct(a, id) {
+  const p = S.projects.find(x => x.id === id); if (!p) return;
+  if (a === 'edit' || a === 'view') return go('orc', id);
+  if (a === 'resume') return rqResume(p);
+  if (a === 'split') return rqSplit(p);
+  if (a === 'new') return rqNewDlg(p);
+  if (a === 'cmp') return rqCmp(rqRoot(p));
+}
+document.addEventListener('click', e => { const b = e.target.closest('[data-rq]'); if (!b) return; e.stopPropagation(); rqAct(b.dataset.rq, +b.dataset.id).catch(err => { busy(false); logErr(err, 'revisão'); toast('Erro: ' + err.message); }); }, true);
+function rqShow(root) { impShow('Revisões deste orçamento', rqPickHtml(root)); }

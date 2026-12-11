@@ -133,6 +133,7 @@
       });
       this._saved(true);
     }
+    async deleteRows(ids) { await tx(this.db, ['budget'], 'readwrite', t => { ids.forEach(k => t.objectStore('budget').delete(k)); }); this._saved(true); }
     async addChanges(list) { await tx(this.db, ['changes'], 'readwrite', t => { list.forEach(l => { const x = Object.assign({}, l); delete x.k; t.objectStore('changes').add(x); }); }); }
     async deleteBackup(at) { await tx(this.db, ['backups'], 'readwrite', t => { t.objectStore('backups').delete(at); }); }
     async deleteMappings(keys) { await tx(this.db, ['mappings'], 'readwrite', t => { keys.forEach(k => t.objectStore('mappings').delete(k)); }); this._saved(true); }

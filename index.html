@@ -51,6 +51,7 @@
     <div id="pg-orc" style="display:none;flex-direction:column;flex:1;min-height:0">
       <div class="hdr">
         <div class="ht"><div class="t" id="oName">—</div><small id="oSub"></small></div>
+        <button class="rqchip" id="oRev" title="Revisões deste orçamento">R00</button>
         <span class="kc" id="kTotBox"><small id="kTotL">Total</small><b id="kTotal">—</b></span>
         <span class="kc hp"><small>Itens</small><b id="kItens">—</b></span>
         <span class="kc warn" id="kPendBox" title="Ver pendências"><small>Pendências</small><b id="kPend">—</b></span>
@@ -68,9 +69,10 @@
         <div class="dd"><button class="ib pri" id="expBtn" title="Exportar"><svg class="i" viewBox="0 0 24 24"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="M7 10l5 5 5-5M12 15V3"/></svg></button>
           <div class="menu" id="expMenu"><div data-x="sint">Orçamento sintético — Excel<small>padrão OrçaFascio</small></div><div data-x="work">Cópia do trabalho (.rlo)</div></div></div>
         <div class="dd"><button class="ib" id="moreBtn" title="Mais opções"><svg class="i" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></svg></button>
-          <div class="menu" id="moreMenu"><div data-x="bdi">Alterar BDI do orçamento</div><div data-x="rename">Renomear orçamento</div><div data-x="prices">Atualizar preços pela base do app…</div><div data-x="rev"><b>Revisão orçamentária…</b></div></div></div>
+          <div class="menu" id="moreMenu"><div data-x="bdi">Alterar BDI do orçamento</div><div data-x="rename">Renomear orçamento</div><div data-x="prices">Atualizar preços pela base do app…</div><div data-x="newrev">Nova revisão (R00, R01…)…</div><div data-x="revs">Revisões deste orçamento…</div><div data-x="rev"><b>Revisão orçamentária…</b></div></div></div>
         <button class="ib" id="fullBtn" title="Tela cheia (esconder o topo)"><svg class="i" viewBox="0 0 24 24"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
       </div>
+      <div class="frzbar" id="frzBar" style="display:none"></div>
       <div class="bar2">
         <div class="dd"><button class="btn sm" id="focoBtn">Todas as etapas ▾</button><div class="menu foco" id="focoMenu"></div></div>
         <span class="fchip" id="focoClear" style="display:none">✕ Ver completo</span>
@@ -109,7 +111,7 @@
 
     <!-- COMPOSIÇÕES -->
     <div id="pg-bases" style="display:none;flex-direction:column;flex:1;min-height:0">
-      <div class="top btop"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span><button class="btn" onclick="openRules()">Regras por disciplina</button><button class="btn" onclick="updateBase()">⟳ Atualizar base própria</button><button class="btn pri" id="newComp">+ Nova composição própria</button></div>
+      <div class="top btop"><div class="crumb"><small>Bases</small><div class="t">Composições SINAPI e próprias</div></div><div class="grow"></div><span class="chip blue" id="baseInfo"></span><button class="btn" onclick="openRules()">Regras por disciplina</button><button class="btn" onclick="updateBase()">⟳ Atualizar base própria</button><button class="btn" onclick="baseExportDlg()" title="Arquivo para mandar a novos usuários">⤓ Exportar base e cotações</button><button class="btn pri" id="newComp">+ Nova composição própria</button></div>
       <div class="tools"><div class="filter" style="width:420px"><svg class="i" viewBox="0 0 24 24" style="color:#52616B"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="bq" placeholder="Código ou descrição"></div><div class="minichips" id="bChips" style="margin:0"></div></div>
       <div class="work"><div class="tablewrap"><table><thead><tr><th>Banco</th><th>Código</th><th>Descrição</th><th>Und</th><th class="r">Custo unit.</th></tr></thead><tbody id="btb"></tbody></table></div>
       <aside class="drawer hidden" id="bdrawer"></aside></div>
